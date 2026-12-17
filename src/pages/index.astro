@@ -7,7 +7,14 @@ import { info, historia, carta, suplementos, menus } from '../data/taberna.js';
 const anios = new Date().getFullYear() - info.desde;
 const word = 'MIANKA'.split('');
 
-const ringWords = 'tarta de queso · papas remolino · tostas del mianka · ruletas · croquetones · cachopo · chuletón · caña bien tirada · ';
+// platos que se montan en 3D dentro de su sección de la carta
+const dishes = {
+  barra: { kind: 'tosta', kicker: 'Especialidad de barra', n: 'Tosta de bacalao', em: 'gratinado', d: 'Pan tostado, bacalao y un gratinado dorado por encima. ¡Espectacular!', p: '4,30', bg: '#7a2a1a' },
+  tierra: { kind: 'remolino', kicker: 'La famosa', n: 'Papas', em: 'remolino', d: 'Una patata entera cortada en espiral y ensartada en su pincho. Las de siempre.', p: '6', bg: '#17343a' },
+  ruletas: { kind: 'ruleta', kicker: 'Para 3 personas', n: 'Ruleta', em: 'Mianka', d: 'Lacón, croquetones, rabas del Cantábrico, setas, alitas de pollo, chorizo frito y tigres.', p: '42', bg: '#34432c' },
+  carnes: { kind: 'burger', kicker: 'Nuestras carnes', n: 'Hamburguesa', em: 'de entraña', d: 'Carne madurada de vaca vieja, bacon crujiente, cheddar inglés ahumado, mermelada de bacon y cebolla caramelizada.', p: '13,50', bg: '#b8331b' },
+  postres: { kind: 'tarta', kicker: 'La famosa', n: 'Tarta de queso', em: 'casera', d: 'Cremosa por dentro y tostada por fuera. Aviso importante: no podrás controlar tu gula.', p: '5,80', bg: '#23345a' },
+};
 const marquee1 = ['Patatas remolino', 'Tostas del Mianka', 'Ruletas para compartir', 'Cachopos', 'Chuletón', 'Tarta de queso', 'Helados de Baonza'];
 const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cubierta', 'Bar & Grill', 'Valladolid'];
 ---
@@ -65,60 +72,25 @@ const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cub
   <main id="main">
     <!-- ============ HERO ============ -->
     <section class="hero" id="top">
-      <div class="hero__pin" data-hero-pin>
-        <div class="hero__bg" aria-hidden="true">
-          <svg class="hero__rings" viewBox="-500 -500 1000 1000">
-            <defs>
-              {[150, 215, 285, 360, 440].map((r, i) => <path id={`ring${i}`} d={`M${-r} 0a${r} ${r} 0 1 1 ${2 * r} 0a${r} ${r} 0 1 1 ${-2 * r} 0`} />)}
-            </defs>
-            {[150, 215, 285, 360, 440].map((r, i) => (
-              <g class={`hero__ring hero__ring--${i % 2 ? 'b' : 'a'}`} style={`--s:${40 + i * 14}s`}>
-                <text style={`font-size:${18 + i * 7}px`}><textPath href={`#ring${i}`}>{ringWords.repeat(Math.ceil((2 * Math.PI * r) / ((18 + i * 7) * 0.5 * ringWords.length)) + 1)}</textPath></text>
-              </g>
-            ))}
-          </svg>
-        </div>
-
-        <h1 class="hero__giant" aria-label="Taberna Mianka">
-          <span class="hero__giant-row" aria-hidden="true">{word.map((c, i) => <span class="hero__char" style={`--i:${i}`}><span>{c}</span></span>)}</span>
+      <div class="hero__media" aria-hidden="true">
+        <img src="/img/barra.webp" alt="" width="1901" height="1263" fetchpriority="high" decoding="async" />
+      </div>
+      <div class="hero__scrim" aria-hidden="true"></div>
+      <div class="hero__inner">
+        <p class="hero__kicker">Bar &amp; Grill · Valladolid · Desde {info.desde}</p>
+        <h1 class="hero__title" aria-label="Taberna Mianka">
+          <span class="hero__t1" aria-hidden="true"><span>Taberna</span></span>
+          <span class="hero__t2" aria-hidden="true">{word.map((c) => <span class="hero__char"><span>{c}</span></span>)}</span>
         </h1>
-
-        <div class="hero__stage" data-tarta aria-hidden="true">
-          <img class="hero__poster" src="/img/tarta-3d.webp" alt="" width="1440" height="900" decoding="async" fetchpriority="high" />
-        </div>
-
-        <div class="hero__labels" aria-hidden="true">
-          <span class="tag" data-tag="tarta"><b>Tarta de queso</b><i>5,80 €</i></span>
-          <span class="tag" data-tag="remolino"><b>Papas remolino</b><i>6 €</i></span>
-          <span class="tag" data-tag="croqueta"><b>Croquetones</b><i>2 € / ud</i></span>
-          <span class="tag" data-tag="cana"><b>Una caña</b><i>bien tirada</i></span>
-        </div>
-
-        <div class="hero__ui">
-          <div class="hero__left">
-            <p class="hero__kicker">Bar &amp; Grill · Valladolid · Desde {info.desde}</p>
-            <div class="hero__steps">
-              <div class="hero__step is-on" data-hero-step="0">
-                <p class="hero__lead">Remolinos, tostas, ruletas para compartir y una tarta de queso que se hace sola.</p>
-                <div class="hero__ctas">
-                  <a class="btn btn--light" href="#carta" data-scrollto>Ver la carta</a>
-                  <a class="btn btn--ghost" href={info.telefonos[0].href}>Reservar · {info.telefonos[0].value}</a>
-                </div>
-              </div>
-              <div class="hero__step" data-hero-step="1">
-                <p class="hero__big">La tarta de queso <em>de la casa.</em></p>
-                <p class="hero__lead">Casera, cremosa por dentro y tostada por fuera. Aviso importante: no podrás controlar tu gula.</p>
-                <p class="hero__price">5,80<small>€</small></p>
-              </div>
-              <div class="hero__step" data-hero-step="2">
-                <p class="hero__big">Y luego, <em>lo que pidas.</em></p>
-                <p class="hero__lead">Baja, que te ponemos una caña.</p>
-              </div>
-            </div>
+        <div class="hero__meta">
+          <p class="hero__lead">{anios} años de cañas bien tiradas, patatas remolino, tostas y ruletas para compartir junto al Pisuerga.</p>
+          <div class="hero__ctas">
+            <a href="#carta" class="btn btn--light" data-scrollto data-magnetic>Ver la carta</a>
+            <a href={info.telefonos[0].href} class="btn btn--ghost" data-magnetic>Reservar · {info.telefonos[0].value}</a>
           </div>
-          <p class="hero__scroll" aria-hidden="true"><span></span>Desliza</p>
         </div>
       </div>
+      <a href="#cana" class="hero__down" data-scrollto aria-label="Bajar"><span></span>Desliza</a>
     </section>
 
     <!-- ============ LA CAÑA (pin) ============ -->
@@ -207,6 +179,22 @@ const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cub
           <section class="carta__sec" id={`c-${c.id}`} data-carta-sec={c.id}>
             <h3 class="carta__title"><span>{c.titulo}</span></h3>
             {c.nota && <p class="carta__nota">* {c.nota}</p>}
+            {dishes[c.id] && (
+              <div class="dish" data-dish={dishes[c.id].kind} style={`--dish-bg:${dishes[c.id].bg}`}>
+                <div class="dish__copy">
+                  <p class="dish__kicker">{dishes[c.id].kicker}</p>
+                  <p class="dish__name">{dishes[c.id].n} <em>{dishes[c.id].em}</em></p>
+                  <p class="dish__d">{dishes[c.id].d}</p>
+                  <p class="dish__p">{dishes[c.id].p}<small>€</small></p>
+                </div>
+                <div class="dish__stage" aria-hidden="true">
+                  <img class="dish__poster" src={`/img/plato-${dishes[c.id].kind}.webp`} alt="" width="1172" height="1404" loading="lazy" decoding="async" />
+                  <div class="dish__labels"></div>
+                  <p class="dish__final"></p>
+                </div>
+                <div class="dish__bar" aria-hidden="true"><i></i></div>
+              </div>
+            )}
             <ul class="carta__list">
               {c.platos.map((pl) => (
                 <li class={`plato ${pl.star ? 'plato--star' : ''}`} data-plato>
@@ -237,21 +225,19 @@ const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cub
     <!-- ============ BRASA + MENÚS ============ -->
     <section class="brasa" id="menus">
       <canvas class="brasa__embers" data-embers aria-hidden="true"></canvas>
-      <div class="burger" data-burger-pin>
-        <div class="burger__copy">
-          <p class="eyebrow">Bar &amp; Grill · Todos los jueves</p>
-          <h2 class="display reveal-words">La hamburguesa, <em>capa a capa.</em></h2>
-          <p>Entraña de vaca vieja madurada de 200 g en pan brioche de mantequilla, cheddar ahumado, bacon crujiente y nuestra mermelada casera de bacon.</p>
-          <div class="burger__deal">
-            <p class="burger__price">15,70<small>€ / pax</small></p>
-            <p>Jueves de hamburguesas: dos hamburguesas, patatas caseras, dos cervezas y la tarta de queso de postre.</p>
+      <div class="grill">
+        <div class="grill__copy">
+          <p class="eyebrow">Bar &amp; Grill · A la brasa</p>
+          <h2 class="display reveal-words">Carne a la brasa, <em>sin prisas.</em></h2>
+          <p>Entrecot, chuletón de vaca vieja y cachopos para compartir. Y los jueves, hamburguesas.</p>
+          <div class="grill__deal">
+            <p class="grill__price">15,70<small>€ / pax</small></p>
+            <p>Jueves de hamburguesas: dos hamburguesas de entraña, patatas caseras, dos cervezas y la tarta de queso de postre.</p>
           </div>
-          <p class="burger__more">¿Brasa a lo grande? Entrecot, chuletón de 1.200 g y cachopos para dos.</p>
         </div>
-        <div class="burger__stage" data-burger3d aria-hidden="true">
-          <img class="burger__poster" src="/img/burger-3d.webp" alt="" width="900" height="900" loading="lazy" decoding="async" />
-          <div class="burger__labels"></div>
-        </div>
+        <figure class="grill__photo">
+          <img src="/img/brasa.webp" alt="Carne a la brasa sobre las ascuas" width="895" height="1342" loading="lazy" decoding="async" />
+        </figure>
       </div>
 
       <div class="menus" data-menus>

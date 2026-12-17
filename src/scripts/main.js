@@ -82,92 +82,24 @@ function preloader(done) {
     .add(done, '-=0.6');
 }
 
-/* ---------------- Portada 3D: la tarta de queso se reconstruye ----------------
-   Estilo "anuncio" del vídeo de referencia (MotionSites): objeto 3D sobre color
-   saturado, tipografía gigante que sube por detrás y producto reaccionando al ratón.
-   Las porciones vuelan y se juntan al cargar; al bajar sale una porción hacia ti
-   y al final la tarta se deshace para dar paso a la caña. */
-let tarta = null;
-const tartaReady = (async () => {
-  const stage = $('[data-tarta]');
-  if (!stage) return null;
-  try {
-    const { initTarta, webglOK } = await import('./scenes3d.js');
-    if (!webglOK()) return null;
-    tarta = initTarta(stage, { reduce, onReady: () => stage.classList.add('is-live') });
-    return tarta;
-  } catch (e) { console.warn('3D no disponible', e); return null; }
-})();
-
+/* ---------------- Portada: la taberna ----------------
+   Foto de la barra con entrada de cine (la imagen "enfoca" y se asienta) y
+   parallax suave al bajar. Sin fijados: la portada tiene que ser instantánea. */
 function heroIntro() {
-  const chars = $$('.hero__char > span');
   if (reduce) return;
   const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
-  tl.from(chars, { yPercent: 110, duration: 1.5, stagger: 0.07 }, 0.15)
-    .from('.site-header__inner > *', { opacity: 0, y: -16, duration: 1, stagger: 0.06 }, 0.2)
-    .from('.hero__kicker, .hero__step.is-on > *', { opacity: 0, y: 24, duration: 1, stagger: 0.08 }, 0.6)
-    .from('.hero__rings', { opacity: 0, scale: 0.8, duration: 2.2, ease: 'power3.out' }, 0);
-  tartaReady.then((t) => {
-    if (!t) return;
-    const o = { v: 0 };
-    gsap.to(o, { v: 1, duration: 2.6, ease: 'power2.out', delay: 0.15, onUpdate: () => { t.state.intro = o.v; } });
-  });
+  tl.fromTo('.hero__media img', { scale: 1.18, filter: 'brightness(0.4)' }, { scale: 1, filter: 'brightness(1)', duration: 2.4, ease: 'power3.out', clearProps: 'filter' }, 0)
+    .from('.hero__t1 > span', { yPercent: 110, duration: 1.3 }, 0.25)
+    .from('.hero__char > span', { yPercent: 110, duration: 1.5, stagger: 0.06 }, 0.3)
+    .from('.site-header__inner > *', { opacity: 0, y: -16, duration: 1, stagger: 0.06 }, 0.3)
+    .from('.hero__kicker, .hero__meta > *, .hero__down', { opacity: 0, y: 24, duration: 1, stagger: 0.08 }, 0.7);
 }
 
 function heroScroll() {
-  const pin = $('[data-hero-pin]');
-  if (!pin) return;
-  const steps = $$('[data-hero-step]');
-  const tags = $$('[data-tag]');
-  const showStep = (i) => steps.forEach((s, k) => {
-    const on = k === i;
-    if (on === s.classList.contains('is-on')) return;
-    s.classList.toggle('is-on', on);
-    if (on) gsap.fromTo(s, { autoAlpha: 0, y: 30 }, { autoAlpha: 1, y: 0, duration: 0.7, ease: 'power3.out', overwrite: true });
-    else gsap.to(s, { autoAlpha: 0, y: -20, duration: 0.35, ease: 'power2.in', overwrite: true });
-  });
-  gsap.set(steps.slice(1), { autoAlpha: 0 });
-
-  // ratón: la tarta mira hacia el cursor
-  if (finePointer && !reduce) {
-    pin.addEventListener('pointermove', (e) => {
-      const r = pin.getBoundingClientRect();
-      tarta?.pointer((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
-    });
-    pin.addEventListener('pointerleave', () => tarta?.pointer(0, 0));
-  }
-
-  let progress = 0;
-  if (!reduce) {
-    ScrollTrigger.create({
-      trigger: pin, start: 'top top', end: '+=230%', pin: true, scrub: 0.6,
-      onUpdate: (st) => {
-        progress = st.progress;
-        if (tarta) tarta.state.scroll = progress;
-        showStep(progress < 0.22 ? 0 : progress < 0.6 ? 1 : 2);
-      },
-    });
-    gsap.to('.hero__giant-row', { yPercent: 115, ease: 'none', scrollTrigger: { trigger: pin, start: 'top top', end: '+=230%', scrub: true } });
-    gsap.to('.hero__rings', { rotate: 120, ease: 'none', scrollTrigger: { trigger: pin, start: 'top top', end: '+=230%', scrub: true } });
-  }
-  ScrollTrigger.create({ trigger: '.hero', start: 'top bottom', end: 'bottom top', onToggle: (st) => tarta?.setVisible(st.isActive) });
-
-  // etiquetas con precio pegadas a cada producto
-  const lab = (gsap.ticker.add(() => {
-    if (!tarta || !tarta.state.visible) return;
-    const vis = smoothstep(0.75, 1, tarta.state.intro);
-    tags.forEach((el) => {
-      const name = el.dataset.tag;
-      const { x, y } = tarta.project(name);
-      let o = vis;
-      if (name === 'tarta') o *= 1 - smoothstep(0.55, 0.7, progress);
-      else o *= 1 - smoothstep(0.35, 0.5, progress);
-      const W = pin.clientWidth, w = el.offsetWidth || 120;
-      const cx = Math.min(Math.max(x + 14, 12), W - w - 12);
-      el.style.opacity = o.toFixed(3);
-      el.style.transform = `translate3d(${cx.toFixed(1)}px, ${Math.max(y - 14, 96).toFixed(1)}px, 0)`;
-    });
-  }), 0);
+  if (reduce) return;
+  const st = { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true };
+  gsap.to('.hero__media', { yPercent: 22, ease: 'none', scrollTrigger: st });
+  gsap.to('.hero__inner', { yPercent: -18, opacity: 0, ease: 'none', scrollTrigger: { ...st, end: 'bottom 30%' } });
 }
 
 /* ---------------- La caña (fotografía) ---------------- */
@@ -355,12 +287,13 @@ function famosas() {
     const pos = p * U;
     const W = stage.clientWidth;
     const xs = slides.map(() => ({ word: 0, shadow: 0, product: 0, pieces: 0, corner: 0 }));
+    const cs = slides.map(() => 0);
     for (let j = 0; j < n - 1; j++) {
       const start = (j + 1) * HOLD + j * TRANS;
       const t = clamp((pos - start) / TRANS);
       const c = cover(t);
       slides[j].style.clipPath = c > 0 ? `inset(0 ${(c * 100).toFixed(3)}% 0 0)` : '';
-      slides[j].style.visibility = c >= 1 ? 'hidden' : '';
+      cs[j] = c;
       const k = (() => { const x = clamp((t - 0.5) / 0.42); return 1 - (1 - x) * (1 - x); })();
       for (const key in FACTORS) {
         xs[j][key] += -c * 0.14 * W;
@@ -368,6 +301,11 @@ function famosas() {
       }
     }
     slides.forEach((s, i) => {
+      // solo se pintan la diapositiva de arriba y la que asoma debajo
+      const show = cs[i] < 1 && (i === 0 || cs[i - 1] > 0);
+      const vis = show ? '' : 'hidden';
+      if (s.style.visibility !== vis) s.style.visibility = vis;
+      if (!show) return;
       for (const key in layers[i]) layers[i][key].style.transform = `translate3d(${xs[i][key].toFixed(1)}px,0,0)`;
       const h = i === 0
         ? clamp(pos / (HOLD + TRANS * 0.5))
@@ -411,14 +349,15 @@ function belts() {
   const rows = $$('[data-belt]');
   if (!rows.length || reduce) return;
   let on = false;
-  ScrollTrigger.create({ trigger: '.belts', start: 'top bottom', end: 'bottom top', onToggle: (s) => { on = s.isActive; } });
-  const state = rows.map((el) => ({ el, dir: +el.dataset.belt, x: 0 }));
+  const state = rows.map((el) => ({ el, dir: +el.dataset.belt, x: 0, half: el.scrollWidth / 2 }));
+  addEventListener('resize', () => state.forEach((r) => { r.half = r.el.scrollWidth / 2; }));
+  ScrollTrigger.create({ trigger: '.belts', start: 'top bottom', end: 'bottom top', onToggle: (s) => { on = s.isActive; if (on) state.forEach((r) => { r.half = r.el.scrollWidth / 2; }); } });
   gsap.ticker.add(() => {
     if (!on) return;
     const v = lenis ? lenis.velocity : 0;
     const d = lenis && lenis.direction ? lenis.direction : 1;
     state.forEach((r) => {
-      const half = r.el.scrollWidth / 2;
+      const half = r.half;
       r.x -= r.dir * d * (0.7 + Math.min(Math.abs(v) * 0.3, 14));
       if (r.x <= -half) r.x += half;
       if (r.x > 0) r.x -= half;
@@ -461,6 +400,87 @@ function carta() {
   });
 }
 
+/* ---------------- Platos 3D de la carta ----------------
+   Cada plato estrella se monta pieza a pieza mientras bajas, dentro de su
+   sección. Hay un solo lienzo WebGL para toda la web: lo usa el plato que
+   está en pantalla y el resto enseña su foto fija. Las escenas se preparan
+   un poco antes de llegar (sin bloquear) y solo se dibuja la que se ve. */
+function dishes() {
+  const els = $$('[data-dish]');
+  if (!els.length) return;
+  let mod = null;
+  const getMod = () => (mod ||= import('./scenes3d.js'));
+  let active = null;
+  const all = [];
+  const pick = () => {
+    const vis = all.filter((d) => d.visible && d.scene);
+    const next = vis.find((d) => d === active) || vis[vis.length - 1] || null;
+    if (next === active) return;
+    if (active) { active.scene.setActive(false); active.stage.classList.remove('is-live'); }
+    active = next;
+    if (!active) return;
+    if (reduce) { active.scene.renderOnce(); } else active.scene.setActive(true);
+    active.stage.classList.add('is-live');
+  };
+
+  els.forEach((el) => {
+    const d = { el, kind: el.dataset.dish, stage: $('.dish__stage', el), scene: null, p: reduce ? 1 : 0, visible: false, labels: [] };
+    all.push(d);
+    const wrap = $('.dish__labels', d.stage), bar = $('.dish__bar i', el);
+    const setP = (p) => { d.p = p; if (d.scene) d.scene.state.p = p; if (bar) bar.style.transform = `scaleX(${p.toFixed(4)})`; };
+    if (reduce) setP(1);
+
+    const drawLabels = () => {
+      const pr = d.scene.project(); const W = d.stage.clientWidth;
+      pr.parts.forEach((q, i) => {
+        const s = d.labels[i];
+        if (q.o < 0.01) { if (s._o !== 0) { s.style.opacity = '0'; s._o = 0; } return; }
+        if (!s._w) s._w = s.offsetWidth;
+        const left = q.side === 'l';
+        if (left !== s._l) { s.classList.toggle('is-l', left); s._l = left; }
+        const x = left ? Math.max(q.x - 14, s._w + 6) : Math.min(q.x + 14, W - s._w - 6);
+        s.style.opacity = q.o.toFixed(3); s._o = q.o;
+        s.style.transform = `translate3d(${x.toFixed(1)}px, ${(q.y - 12).toFixed(1)}px, 0)`;
+      });
+    };
+
+    const load = () => d.loading ||= (async () => {
+      try {
+        const m = await getMod();
+        if (!m.webglOK()) return;
+        d.scene = await m.initShowcase(d.stage, d.kind, { reduce, onFrame: drawLabels });
+        d.scene.state.p = d.p;
+        d.labels = d.scene.labels.map((t) => { const s = document.createElement('span'); s.className = 'blabel'; s.innerHTML = `<b>${t}</b>`; wrap.appendChild(s); return s; });
+        pick();
+      } catch (e) { console.warn('3D no disponible', e); }
+    })();
+
+    // preparar con margen, dibujar solo en pantalla
+    new IntersectionObserver((en) => { if (en.some((e) => e.isIntersecting)) load(); }, { rootMargin: '160% 0px' }).observe(el);
+    new IntersectionObserver((en) => { d.visible = en[en.length - 1].isIntersecting; pick(); }, { rootMargin: '-10% 0px' }).observe(el);
+
+    if (!reduce) {
+      d.st = ScrollTrigger.create({
+        trigger: el,
+        start: () => (isDesktop() ? 'center 52%' : 'center 56%'),
+        end: '+=120%',
+        pin: true,
+        scrub: 0.5,
+        onUpdate: (st) => setP(st.progress),
+      });
+      gsap.from($('.dish__copy', el).children, { y: 30, opacity: 0, duration: 0.9, stagger: 0.07, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 75%' } });
+    }
+    if (finePointer && !reduce) {
+      el.addEventListener('pointermove', (e) => {
+        const r = el.getBoundingClientRect();
+        d.scene?.pointer((e.clientX - r.left) / r.width * 2 - 1, (e.clientY - r.top) / r.height * 2 - 1);
+      });
+      el.addEventListener('pointerleave', () => d.scene?.pointer(0, 0));
+    }
+  });
+  if (/[?&]poster/.test(location.search)) window.__dishes = all;
+}
+
 /* ---------------- Brasa: ascuas, filete y menús ---------------- */
 function brasa() {
   const canvas = $('[data-embers]');
@@ -480,8 +500,15 @@ function brasa() {
       r: 0.8 + Math.random() * 2.4, life: 0, max: 220 + Math.random() * 260,
       hue: 18 + Math.random() * 26, wob: Math.random() * Math.PI * 2,
     });
+    // ascua pre-dibujada (un degradado por partícula y fotograma era lo más caro)
+    const sprites = [24, 40].map((hue) => {
+      const c = document.createElement('canvas'); c.width = c.height = 64;
+      const x = c.getContext('2d'); const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, `hsla(${hue},100%,72%,1)`); g.addColorStop(0.35, `hsla(${hue},100%,58%,0.45)`); g.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+      x.fillStyle = g; x.fillRect(0, 0, 64, 64); return c;
+    });
     size();
-    for (let i = 0; i < 140; i++) { const p = spawn(); p.y = Math.random() * h; parts.push(p); }
+    for (let i = 0; i < (innerWidth < 700 ? 60 : 120); i++) { const p = spawn(); p.y = Math.random() * h; parts.push(p); }
     addEventListener('resize', size);
     ScrollTrigger.create({ trigger: '.brasa', start: 'top bottom', end: 'bottom top', onToggle: (s) => { on = s.isActive; } });
     gsap.ticker.add(() => {
@@ -496,50 +523,20 @@ function brasa() {
         p.y += p.vy * boost;
         const a = Math.sin((p.life / p.max) * Math.PI);
         if (p.life > p.max || p.y < -20) spawn(p);
-        const g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 4);
-        g.addColorStop(0, `hsla(${p.hue},100%,70%,${a})`);
-        g.addColorStop(1, `hsla(${p.hue},100%,50%,0)`);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r * 4, 0, Math.PI * 2);
-        ctx.fill();
+          const sp = sprites[p.hue > 31 ? 1 : 0], R = p.r * 4;
+        ctx.globalAlpha = a;
+        ctx.drawImage(sp, p.x - R, p.y - R, R * 2, R * 2);
       }
+      ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = 'source-over';
     });
   }
 
-  // hamburguesa 3D que se monta capa a capa (el fijado se crea ya; la escena llega después)
-  const bstage = $('[data-burger3d]');
-  const bpin = $('[data-burger-pin]');
-  if (bstage && bpin) {
-    let burger = null, bp = reduce ? 1 : 0, bvis = false, labels = [];
-    if (!reduce) {
-      ScrollTrigger.create({ trigger: bpin, start: 'top top', end: '+=180%', pin: true, scrub: 0.6, onUpdate: (st) => { bp = st.progress; if (burger) burger.state.p = bp; } });
-    }
-    ScrollTrigger.create({ trigger: '.brasa', start: 'top bottom', end: 'bottom top', onToggle: (st) => { bvis = st.isActive; burger?.setVisible(bvis); } });
-    if (finePointer && !reduce) bpin.addEventListener('pointermove', (e) => burger?.pointer((e.clientX / innerWidth) * 2 - 1));
-    (async () => {
-      try {
-        const { initBurger, webglOK } = await import('./scenes3d.js');
-        if (!webglOK()) return;
-        burger = initBurger(bstage, { reduce });
-        burger.state.p = bp;
-        bstage.classList.add('is-live');
-        const wrap = $('.burger__labels', bstage);
-        if (reduce) { burger.renderOnce(); return; }
-        labels = burger.labels.map((t) => { const el = document.createElement('span'); el.className = 'blabel'; el.innerHTML = `<b>${t}</b>`; wrap.appendChild(el); return el; });
-        burger.setVisible(bvis);
-        gsap.ticker.add(() => {
-          if (!burger.state.visible) return;
-          labels.forEach((el, i) => {
-            const { x, y, o } = burger.project(i);
-            const cx = Math.max(x, (el.offsetWidth || 120) + 8);
-            el.style.opacity = o.toFixed(3);
-            el.style.transform = `translate3d(${cx.toFixed(1)}px, ${(y - 10).toFixed(1)}px, 0)`;
-          });
-        });
-      } catch (e) { console.warn('3D no disponible', e); }
-    })();
+  // foto de la brasa: se abre y se acerca
+  if (!reduce && $('.grill__photo')) {
+    gsap.fromTo('.grill__photo', { clipPath: 'inset(18% 12% 18% 12% round 8px)' }, { clipPath: 'inset(0% 0% 0% 0% round 8px)', ease: 'power2.out', scrollTrigger: { trigger: '.grill', start: 'top 80%', end: 'center 55%', scrub: 0.8 } });
+    gsap.fromTo('.grill__photo img', { scale: 1.35 }, { scale: 1, ease: 'none', scrollTrigger: { trigger: '.grill', start: 'top bottom', end: 'bottom top', scrub: true } });
+    gsap.from('.grill__deal', { y: 30, opacity: 0, duration: 0.9, ease: 'power3.out', scrollTrigger: { trigger: '.grill__deal', start: 'top 90%' } });
   }
 
   // menús cerrados: baraja que se reparte
@@ -662,6 +659,7 @@ function ui() {
 }
 
 /* ---------------- Arranque ---------------- */
+ScrollTrigger.config({ ignoreMobileResize: true });
 ui();
 revealWords();
 heroScroll();
@@ -670,6 +668,7 @@ historia();
 famosas();
 belts();
 carta();
+dishes();
 brasa();
 postres();
 visit();

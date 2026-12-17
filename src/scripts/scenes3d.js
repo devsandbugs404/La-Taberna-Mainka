@@ -28,20 +28,59 @@ function fbm(x, y, z = 0, oct = 4) { let a = 0.5, f = 1, s = 0, n = 0; for (let 
 const mix = (c1, c2, t) => [lerp(c1[0], c2[0], t), lerp(c1[1], c2[1], t), lerp(c1[2], c2[2], t)];
 const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
 
-function canvasTexture(w, h, fn, { srgb = true, repeat = false } = {}) {
-  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
-  const ctx = cv.getContext('2d'); const img = ctx.createImageData(w, h); const d = img.data;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const c = fn(x / w, y / h); const i = (y * w + x) * 4;
-    d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+// Las texturas se pre-renderizan una vez (modo "bake") y se sirven como WebP:
+// public/3d/hd/*.webp (escritorio) y public/3d/sd/*.webp (móvil).
+const BAKE = typeof window !== 'undefined' && !!window.__BAKE;
+export const baked = {};
+let texSet = 'hd';
+let pending = [];
+function canvasTexture(name, w, h, fn, { srgb = true, repeat = false } = {}) {
+  let t;
+  if (BAKE) {
+    const W = w * 2, Hh = h * 2;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = Hh;
+    const ctx = cv.getContext('2d'); const img = ctx.createImageData(W, Hh); const d = img.data;
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+      const c = fn(x / W, y / Hh); const i = (y * W + x) * 4;
+      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    baked[name] = cv;
+    t = new THREE.CanvasTexture(cv);
+  } else {
+    t = new THREE.Texture();
+    const img = new Image();
+    img.decoding = 'async';
+    pending.push(new Promise((res) => {
+      img.onload = () => { (img.decode ? img.decode() : Promise.resolve()).catch(() => {}).then(() => { t.image = img; t.needsUpdate = true; res(); }); };
+      img.onerror = () => res();
+    }));
+    img.src = `/3d/${texSet}/${name}.webp`;
   }
-  ctx.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(cv);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 8;
   return t;
 }
+const texturesReady = () => { const p = Promise.all(pending); pending = []; return p; };
+const nextFrame = () => new Promise((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => r()) : setTimeout(r, 0)));
+
+/* ------------------------------------------------------------------ calidad según dispositivo */
+export function detectTier() {
+  if (/[?&]hq/.test(location.search)) return 'high';
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const small = Math.min(screen.width, screen.height) < 820;
+  const mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8;
+  if ((coarse || small) && (mem <= 3 || cores <= 4)) return 'low';
+  if (coarse || small) return 'mid';
+  if (mem <= 4 || cores <= 4) return 'mid';
+  return 'high';
+}
+const TIERS = {
+  high: { dpr: 2, minDpr: 1, shadow: 2048, soft: true, tex: 'hd' },
+  mid: { dpr: 1.75, minDpr: 0.85, shadow: 1024, soft: true, tex: 'sd' },
+  low: { dpr: 1.3, minDpr: 0.7, shadow: 1024, soft: false, tex: 'sd' },
+};
 
 // geometría a partir de triángulos con la normal exterior conocida
 function buildPart(positions, uvs, tris, outward) {
@@ -68,46 +107,76 @@ function gridTris(nu, nv, off = 0) {
   return t;
 }
 
-/* ------------------------------------------------------------------ renderer común */
-function makeStage(container, { fov = 30, maxDpr = 1.75 } = {}) {
-  const small = Math.min(innerWidth, innerHeight) < 700;
-  if (small) maxDpr = Math.min(maxDpr, 1.5);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(maxDpr, window.devicePixelRatio || 1));
+/* ------------------------------------------------------------------ renderer común (uno solo) */
+let shared = null;
+function getShared() {
+  if (shared) return shared;
+  const tier = detectTier(); const cfg = TIERS[tier];
+  texSet = cfg.tex;
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance', stencil: false });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = cfg.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
   renderer.setClearColor(0x000000, 0);
   renderer.domElement.setAttribute('aria-hidden', 'true');
-  container.appendChild(renderer.domElement);
-
-  const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+  const dprMax = Math.min(cfg.dpr, window.devicePixelRatio || 1);
+  shared = { renderer, env, tier, cfg, owner: null, dpr: dprMax, dprMax, ema: 16.7, slow: 0, fast: 0 };
+  renderer.setPixelRatio(shared.dpr);
+  return shared;
+}
+// resolución adaptativa: baja si el dispositivo no llega a ~50 fps, sube si va sobrado
+function governor(dtMs) {
+  const g = shared; if (!g || g.tier === 'high' && /[?&]hq/.test(location.search)) return;
+  g.ema += (dtMs - g.ema) * 0.08;
+  if (g.ema > 21) { g.slow++; g.fast = 0; } else if (g.ema < 15.5) { g.fast++; g.slow = 0; } else { g.slow = g.fast = 0; }
+  let next = g.dpr;
+  if (g.slow > 45 && g.dpr > g.cfg.minDpr) next = Math.max(g.cfg.minDpr, g.dpr - 0.2);
+  else if (g.fast > 180 && g.dpr < g.dprMax) next = Math.min(g.dprMax, g.dpr + 0.15);
+  if (next !== g.dpr) { g.dpr = next; g.slow = g.fast = 0; g.renderer.setPixelRatio(next); g.owner?.size(); }
+}
 
+function makeStage(container, { fov = 30 } = {}) {
+  const g = getShared(); const { renderer } = g;
+  const scene = new THREE.Scene();
+  scene.environment = g.env;
+  scene.environmentIntensity = 0.55;
   const camera = new THREE.PerspectiveCamera(fov, 1, 0.1, 100);
   const key = new THREE.DirectionalLight(0xfff0dc, 2.6);
   key.position.set(-4, 7, 5);
   key.castShadow = true;
-  key.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
+  key.shadow.mapSize.set(g.cfg.shadow, g.cfg.shadow);
   key.shadow.camera.left = -6; key.shadow.camera.right = 6; key.shadow.camera.top = 6; key.shadow.camera.bottom = -6;
   key.shadow.radius = 6; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02;
   scene.add(key);
   const rim = new THREE.DirectionalLight(0xffc89a, 1.4); rim.position.set(5, 3, -4); scene.add(rim);
   scene.add(new THREE.HemisphereLight(0xfff4e6, 0x5a2a14, 0.55));
 
-  const resize = () => {
-    const w = container.clientWidth || 1, h = container.clientHeight || 1;
-    renderer.setSize(w, h, false);
-    renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
-    camera.aspect = w / h; camera.updateProjectionMatrix();
+  const stage = {
+    renderer, scene, camera, key, container,
+    size() {
+      const w = container.clientWidth || 1, h = container.clientHeight || 1;
+      if (g.owner === stage) {
+        renderer.setSize(w, h, false);
+        renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+      }
+      camera.aspect = w / h; camera.updateProjectionMatrix();
+    },
+    attach() {
+      if (g.owner === stage && renderer.domElement.parentNode === container) return;
+      g.owner = stage;
+      container.appendChild(renderer.domElement);
+      stage.size();
+    },
+    render(dt) { if (g.owner !== stage) stage.attach(); governor(dt * 1000); renderer.render(scene, camera); },
   };
-  resize();
-  const ro = new ResizeObserver(resize); ro.observe(container);
-  return { renderer, scene, camera, key, resize };
+  stage.size();
+  new ResizeObserver(() => stage.size()).observe(container);
+  return stage;
 }
 
 function shadowCatcher(y, size = 30, opacity = 0.28) {
@@ -174,7 +243,7 @@ function wedgeGeometry(t0, tl) {
 
 function cakeMaterials() {
   const burntA = hex(0x160803), burntB = hex(0x4a220b), amber = hex(0x9a5418), gold = hex(0xd99a45), cream = hex(0xf2e2bb);
-  const top = canvasTexture(1024, 1024, (u, v) => {
+  const top = canvasTexture('cake-top', 1024, 1024, (u, v) => {
     const x = (u - 0.5) * 2, y = (v - 0.5) * 2, r = Math.hypot(x, y);
     const n = fbm(u * 7, v * 7, 0, 5), m = fbm(u * 22 + 3, v * 22, 2, 3);
     const ridge = 1 - Math.abs(fbm(u * 5 + 11, v * 5, 4, 4) * 2 - 1);
@@ -184,8 +253,8 @@ function cakeMaterials() {
     c = mix(c, burntA, smooth(0.8, 1, r) * 0.6);
     return c.map((k) => Math.round(clamp(k, 0, 255)));
   });
-  const topBump = canvasTexture(512, 512, (u, v) => { const g = Math.round(255 * (0.6 * fbm(u * 9, v * 9, 1, 5) + 0.4 * (1 - Math.abs(fbm(u * 5 + 11, v * 5, 4, 4) * 2 - 1)))); return [g, g, g]; }, { srgb: false });
-  const side = canvasTexture(1024, 256, (u, v) => {
+  const topBump = canvasTexture('cake-top-bump', 512, 512, (u, v) => { const g = Math.round(255 * (0.6 * fbm(u * 9, v * 9, 1, 5) + 0.4 * (1 - Math.abs(fbm(u * 5 + 11, v * 5, 4, 4) * 2 - 1)))); return [g, g, g]; }, { srgb: false });
+  const side = canvasTexture('cake-side', 1024, 256, (u, v) => {
     const y = 1 - v; // 0 abajo → 1 arriba
     const n = fbm(u * 26, y * 4, 3, 5), m = fbm(u * 70, y * 10, 7, 4), streak = fbm(u * 120, y * 1.2, 2, 3);
     let c = mix(gold, amber, smooth(0.25, 0.6, n));
@@ -196,7 +265,7 @@ function cakeMaterials() {
     c = c.map((k) => k * (0.85 + 0.3 * streak));
     return c.map((k) => Math.round(clamp(k, 0, 255)));
   });
-  const cut = canvasTexture(512, 512, (u, v) => {
+  const cut = canvasTexture('cake-cut', 512, 512, (u, v) => {
     const y = 1 - v; const n = fbm(u * 14, y * 14, 5, 4);
     const bub = noise3(u * 90, y * 90, 3) > 0.86 ? 0.88 : 1;
     let c = mix(hex(0xf6e2ad), hex(0xedcf8e), smooth(0.2, 0.9, u * 0.6 + n * 0.5));
@@ -207,7 +276,7 @@ function cakeMaterials() {
     c = mix(c, amber, smooth(0, 0.05, 0.05 - y) * 0.6);
     return c.map((k) => Math.round(clamp(k, 0, 255)));
   });
-  const cutBump = canvasTexture(256, 256, (u, v) => { const g = Math.round(255 * (noise3(u * 60, v * 60, 3) > 0.86 ? 0.2 : 0.5 + 0.3 * fbm(u * 12, v * 12))); return [g, g, g]; }, { srgb: false });
+  const cutBump = canvasTexture('cake-cut-bump', 256, 256, (u, v) => { const g = Math.round(255 * (noise3(u * 60, v * 60, 3) > 0.86 ? 0.2 : 0.5 + 0.3 * fbm(u * 12, v * 12))); return [g, g, g]; }, { srgb: false });
   const topM = new THREE.MeshPhysicalMaterial({ map: top, bumpMap: topBump, bumpScale: 5, roughness: 0.36, clearcoat: 0.7, clearcoatRoughness: 0.4 });
   const sideM = new THREE.MeshStandardMaterial({ map: side, bumpMap: topBump, bumpScale: 2, roughness: 0.62 });
   const cutM = new THREE.MeshPhysicalMaterial({ map: cut, bumpMap: cutBump, bumpScale: 1.4, roughness: 0.78, sheen: 0.4, sheenColor: new THREE.Color(0xfff1cf) });
@@ -230,40 +299,21 @@ function paperMesh() {
   }
   rg.computeVertexNormals();
   g.dispose();
-  const tex = canvasTexture(512, 512, (u, v) => {
+  const tex = canvasTexture('paper', 512, 512, (u, v) => {
     const n = fbm(u * 30, v * 30, 9, 3);
     let c = mix(hex(0xefe3cc), hex(0xd9c6a4), n);
     const spot = fbm(u * 6 + 2, v * 6, 4, 4);
     c = mix(c, hex(0xb87532), smooth(0.7, 0.85, spot) * 0.55);
     return c.map(Math.round);
   });
-  const m = new THREE.Mesh(rg, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, side: THREE.DoubleSide, transmission: 0.25, thickness: 0.04 }));
+  const m = new THREE.Mesh(rg, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.72, side: THREE.DoubleSide, sheen: 0.6, sheenColor: new THREE.Color(0xffffff) }));
   m.rotation.x = -Math.PI / 2; m.position.y = 0.002; m.receiveShadow = true; m.castShadow = true;
   return m;
 }
 
 /* ---------- productos de la casa */
-function remolino() {
-  const g = new THREE.Group();
-  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 2.5, 12), new THREE.MeshStandardMaterial({ color: 0xd9b57f, roughness: 0.8 }));
-  stick.castShadow = true; g.add(stick);
-  // espiral continua (helicoide) cortada de una patata
-  const turns = 9, NU = 520, NV = 10, len = 1.85, rIn = 0.03, rOut = 0.36;
-  const pos = [], uv = [];
-  for (let i = 0; i <= NU; i++) {
-    const t = i / NU, th = t * turns * Math.PI * 2;
-    const swell = Math.sin(Math.PI * clamp(t * 1.08 - 0.04)) ** 0.6;
-    for (let j = 0; j <= NV; j++) {
-      const v = j / NV, r = rIn + (rOut * (0.55 + 0.45 * swell) - rIn) * v;
-      const wave = 0.03 * Math.sin(th * 3 + v * 4) * v + (fbm(th * 0.7, v * 3, 2, 3) - 0.5) * 0.05 * v;
-      pos.push(Math.cos(th) * r, -len / 2 + t * len + (v - 0.5) * 0.09 + wave, Math.sin(th) * r);
-      uv.push(t * turns, v);
-    }
-  }
-  const idx = [];
-  for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, b = a + 1, c = a + NV + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
-  const tex = canvasTexture(512, 128, (u, v) => {
+function remolinoTex() {
+  return canvasTexture('remolino', 512, 128, (u, v) => {
     const n = fbm(u * 40, v * 6, 1, 4);
     let c = mix(hex(0xf6c45a), hex(0xe7a133), n);
     c = mix(c, hex(0xb5621a), smooth(0.72, 1, v + (n - 0.5) * 0.3));
@@ -271,9 +321,6 @@ function remolino() {
     c = mix(c, hex(0xc0531c), smooth(0.68, 0.85, fbm(u * 90, v * 20, 4, 2)) * 0.35);
     return c.map(Math.round);
   }, { repeat: true });
-  const spiral = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.4, side: THREE.DoubleSide, sheen: 0.4, sheenColor: new THREE.Color(0xffd080) }));
-  spiral.castShadow = true; g.add(spiral);
-  return g;
 }
 function croqueta(seed = 1) {
   const geo = new THREE.CapsuleGeometry(0.16, 0.2, 14, 32);
@@ -284,158 +331,11 @@ function croqueta(seed = 1) {
     v.addScaledVector(n, d); p.setXYZ(i, v.x, v.y, v.z);
   }
   geo.computeVertexNormals();
-  const tex = canvasTexture(256, 256, (u, v) => { const n = fbm(u * 30, v * 30, seed, 4); let c = mix(hex(0xa75a1d), hex(0x5e2a0c), smooth(0.3, 0.8, n)); c = mix(c, hex(0xd89647), smooth(0.68, 0.88, fbm(u * 70, v * 70, 3, 2)) * 0.55); return c.map(Math.round); });
+  const tex = canvasTexture(`croqueta-${seed}`, 256, 256, (u, v) => { const n = fbm(u * 30, v * 30, seed, 4); let c = mix(hex(0xa75a1d), hex(0x5e2a0c), smooth(0.3, 0.8, n)); c = mix(c, hex(0xd89647), smooth(0.68, 0.88, fbm(u * 70, v * 70, 3, 2)) * 0.55); return c.map(Math.round); });
   const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.95, bumpMap: tex, bumpScale: 4 }));
   m.castShadow = true;
   return m;
 }
-function cana() {
-  const g = new THREE.Group();
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.22, 0.95, 48, 1, true), new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.05, transmission: 1, thickness: 0.04, ior: 1.4, transparent: true, opacity: 0.3, side: THREE.DoubleSide, envMapIntensity: 1.4 }));
-  const baseG = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.08, 48), glass.material);
-  baseG.position.y = -0.47;
-  const beer = new THREE.Mesh(new THREE.CylinderGeometry(0.255, 0.21, 0.74, 48), new THREE.MeshPhysicalMaterial({ color: 0xd88a10, roughness: 0.12, transmission: 0.1, thickness: 0.6, ior: 1.33, emissive: 0x6a2c00, emissiveIntensity: 0.3, clearcoat: 0.8 }));
-  beer.position.y = -0.07;
-  const foamGeo = new THREE.CylinderGeometry(0.27, 0.262, 0.2, 48, 4);
-  const fp = foamGeo.attributes.position;
-  for (let i = 0; i < fp.count; i++) { const y = fp.getY(i); if (y > 0.09) fp.setY(i, y + 0.05 * fbm(fp.getX(i) * 8, fp.getZ(i) * 8) + 0.03); }
-  foamGeo.computeVertexNormals();
-  const foam = new THREE.Mesh(foamGeo, new THREE.MeshPhysicalMaterial({ color: 0xfff6e4, roughness: 0.95, sheen: 1, sheenColor: new THREE.Color(0xffffff) }));
-  foam.position.y = 0.4;
-  [glass, baseG, beer, foam].forEach((m) => { m.castShadow = true; g.add(m); });
-  return g;
-}
-
-/* ---------- escena de la portada */
-export function initTarta(container, { reduce = false, onReady } = {}) {
-  const { renderer, scene, camera } = makeStage(container, { fov: 28 });
-  const mats = cakeMaterials();
-  const world = new THREE.Group(); scene.add(world);
-  const cake = new THREE.Group(); world.add(cake);
-  scene.add(shadowCatcher(-0.02, 40, 0.3));
-
-  const paper = paperMesh(); cake.add(paper);
-
-  const N = 8, step = (Math.PI * 2) / N;
-  const rnd = mulberry(1987);
-  const wedges = [];
-  for (let i = 0; i < N; i++) {
-    const t0 = Math.PI / 2 - step / 2 + i * step;
-    const geo = wedgeGeometry(t0, step);
-    const tm = t0 + step / 2;
-    const c = new THREE.Vector3(Math.cos(tm) * R * 0.55, H / 2, Math.sin(tm) * R * 0.55);
-    geo.translate(-c.x, -c.y, -c.z);
-    const m = new THREE.Mesh(geo, mats); m.castShadow = true; m.receiveShadow = true;
-    const dir = new THREE.Vector3(Math.cos(tm), 0, Math.sin(tm));
-    const ex = {
-      pos: c.clone().addScaledVector(dir, 1.6 + rnd() * 1.4).add(new THREE.Vector3((rnd() - 0.5) * 0.8, -0.4 + rnd() * 2.2, (rnd() - 0.5) * 0.6)),
-      rot: new THREE.Euler((rnd() - 0.5) * 2.2, (rnd() - 0.5) * 2.4, (rnd() - 0.5) * 2.2),
-      delay: rnd() * 0.35,
-    };
-    m.userData = { home: c, dir, ex, tm };
-    cake.add(m); wedges.push(m);
-  }
-
-  // productos
-  const props = [];
-  const addProp = (obj, home, spin, label) => { obj.userData = { home, spin, phase: rnd() * 6, label }; world.add(obj); props.push(obj); return obj; };
-  const rem = addProp(remolino(), new THREE.Vector3(1.95, 1.45, -1.9), new THREE.Euler(0.15, 0, -0.55), 'remolino');
-  const cr1 = addProp(croqueta(3), new THREE.Vector3(2.55, 0.35, 1.5), new THREE.Euler(0.3, 0.6, 1.45), 'croqueta');
-  const cr2 = addProp(croqueta(9), new THREE.Vector3(-1.95, -0.05, 1.9), new THREE.Euler(-0.3, 1.2, 1.3), null);
-  const beer = addProp(cana(), new THREE.Vector3(-3.5, -0.35, 0.1), new THREE.Euler(0.12, 0, 0.16), 'cana');
-  rem.scale.setScalar(0.85);
-
-  // estado
-  const state = { intro: reduce ? 1 : 0, scroll: 0, mx: 0, my: 0, tmx: 0, tmy: 0, visible: true, mobile: false };
-  const layout = () => {
-    const w = container.clientWidth, h = container.clientHeight;
-    state.mobile = w < 760 || w / h < 0.9;
-    if (state.mobile) {
-      camera.fov = 40; camera.position.set(0, 3.1, 9.4); world.position.set(0, -0.55, 0); world.scale.setScalar(0.92);
-      rem.userData.home.set(1.45, 0.95, -1.6); beer.userData.home.set(-1.45, 0.75, -1.3); cr1.userData.home.set(1.3, -0.35, 1.7); cr2.userData.home.set(-1.25, -0.45, 1.9);
-    } else {
-      camera.fov = 28; camera.position.set(0, 2.75, 8.6); world.position.set(w / h > 1.5 ? 1.15 : 0.6, -0.25, 0); world.scale.setScalar(1);
-      rem.userData.home.set(2.05, 1.0, -1.9); beer.userData.home.set(-3.5, -0.35, 0.1); cr1.userData.home.set(2.45, 0.1, 1.5); cr2.userData.home.set(-1.6, -0.55, 2.0);
-    }
-    camera.lookAt(world.position.x * 0.55, 0.3 + world.position.y, 0);
-    camera.updateProjectionMatrix();
-  };
-  layout();
-  new ResizeObserver(layout).observe(container);
-
-  const q = new THREE.Quaternion(), qa = new THREE.Quaternion(), e = new THREE.Euler();
-  const tmp = new THREE.Vector3();
-  let t = 0;
-  const update = (dt) => {
-    t += dt;
-    state.mx += (state.tmx - state.mx) * 0.06; state.my += (state.tmy - state.my) * 0.06;
-    const s = state.scroll;
-    // 1 · reconstrucción (intro)
-    for (const w of wedges) {
-      const { home, ex, dir } = w.userData;
-      const k = easeOutBack(clamp((state.intro - ex.delay) / (1 - 0.35)));
-      w.position.lerpVectors(ex.pos, home, k);
-      qa.setFromEuler(ex.rot); q.identity(); w.quaternion.slerpQuaternions(qa, q, clamp(k));
-      // 3 · se deshace al bajar (último tramo del scroll)
-      const out = easeInOut(smooth(0.62, 1, s));
-      if (out > 0) {
-        w.position.addScaledVector(dir, out * (2.4 + ex.delay * 4)).add(tmp.set(0, out * (ex.pos.y - 0.4) * 1.2, out * 1.2));
-        e.set(ex.rot.x * out, ex.rot.y * out, ex.rot.z * out); qa.setFromEuler(e); w.quaternion.multiply(qa);
-      }
-    }
-    // 2 · la porción de delante sale hacia ti
-    const hero = wedges[0];
-    const so = easeInOut(smooth(0.05, 0.45, s)) * (1 - smooth(0.62, 0.8, s) * 0.0);
-    if (so > 0) {
-      hero.position.add(tmp.set(0.55 * so, 0.75 * so, 1.6 * so));
-      e.set(0.35 * so, -1.35 * so, 0.25 * so); qa.setFromEuler(e); hero.quaternion.premultiply(qa);
-    }
-    paper.scale.setScalar(lerp(0.001, 1, smooth(0.45, 1, state.intro)) * (1 - smooth(0.62, 0.9, s)) + 0.001);
-    // giro suave + ratón
-    cake.rotation.y = -0.25 + Math.sin(t * 0.25) * 0.05 + state.mx * 0.35 + s * 0.6;
-    cake.rotation.x = state.my * 0.12;
-    cake.position.y = Math.sin(t * 0.8) * 0.03;
-    // productos flotando
-    for (const p of props) {
-      const { home, spin, phase } = p.userData;
-      const pin = easeOutBack(clamp((state.intro - 0.25) / 0.75));
-      const away = easeInOut(smooth(0.5, 0.95, s));
-      p.position.set(
-        home.x * (0.4 + 0.6 * pin) + state.mx * 0.25 * (home.z + 2) + home.x * away * 1.4,
-        home.y + Math.sin(t * 0.9 + phase) * 0.09 - state.my * 0.15 * (home.z + 2) + away * (home.y > 0.5 ? 2 : -2),
-        home.z,
-      );
-      p.rotation.set(spin.x + Math.sin(t * 0.6 + phase) * 0.12, spin.y + t * 0.35 + phase, spin.z + Math.cos(t * 0.5 + phase) * 0.08);
-      p.visible = pin > 0.001;
-      p.scale.setScalar((p === rem ? 0.85 : 1) * Math.max(0.001, pin));
-    }
-    camera.position.z = (state.mobile ? 9.4 : 8.6) - smooth(0.05, 0.45, s) * 1.1;
-  };
-
-  // etiquetas proyectadas (precios)
-  const labelTargets = { tarta: () => wedges[0].getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.55, 0)), remolino: () => rem.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.1, 0.9, 0)), croqueta: () => cr1.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.3, 0)), cana: () => beer.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.75, 0)) };
-  const project = (name) => { const v = labelTargets[name](); v.project(camera); return { x: (v.x * 0.5 + 0.5) * container.clientWidth, y: (-v.y * 0.5 + 0.5) * container.clientHeight }; };
-
-  let last = performance.now(), raf = 0, ready = false;
-  const loop = (now) => {
-    raf = 0;
-    const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    update(dt);
-    renderer.render(scene, camera);
-    if (!ready) { ready = true; onReady?.(); }
-    if (state.visible && !reduce) raf = requestAnimationFrame(loop);
-  };
-  raf = requestAnimationFrame(loop);
-
-  return {
-    state,
-    project,
-    setVisible(v) { state.visible = v; if (v && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); } },
-    pointer(x, y) { state.tmx = x; state.tmy = y; },
-    renderOnce() { update(0.016); renderer.render(scene, camera); },
-  };
-}
-
 /* ================================================================== HAMBURGUESA */
 function resample(pts, n) {
   const seg = []; let tot = 0;
@@ -474,11 +374,6 @@ function burgerParts() {
   const BR = 1.0;
   // pan de abajo: corteza fuera, miga arriba
   const bunCrust = (u, v, seed) => { const n = fbm(u * 40, v * 8, seed, 4); let c = mix(hex(0xc8781f), hex(0x8f4510), smooth(0.25, 0.85, n)); c = mix(c, hex(0xe7a54a), smooth(0.7, 0.95, fbm(u * 70, v * 14, 3, 2)) * 0.4); return c; };
-  const bottomTex = canvasTexture(512, 256, (u, v) => {
-    const crumb = mix(hex(0xf1d9a6), hex(0xe2bf80), fbm(u * 60, v * 20, 2, 4));
-    const c = mix(bunCrust(u, v, 1), crumb, smooth(0.62, 0.7, v));
-    return c.map((k) => Math.round(clamp(k, 0, 255)));
-  });
   const bottomGeo = lathe([[0, 0], [0.6 * BR, 0], [0.88 * BR, 0.02], [0.98 * BR, 0.08], [1.02 * BR, 0.18], [1.0 * BR, 0.27], [0.96 * BR, 0.3], [0.6 * BR, 0.31], [0, 0.31]], 120, 70);
   displace(bottomGeo, 0.02, 3, 1);
   colorize(bottomGeo, (x, y, z) => {
@@ -514,10 +409,10 @@ function burgerParts() {
     }
     chGeo.computeVertexNormals();
   }
-  const cheese = new THREE.Mesh(chGeo, new THREE.MeshPhysicalMaterial({ color: 0xf39a12, roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.25, sheen: 0.5, sheenColor: new THREE.Color(0xffd27a), side: THREE.DoubleSide, transmission: 0.08, thickness: 0.1 }));
+  const cheese = new THREE.Mesh(chGeo, new THREE.MeshPhysicalMaterial({ color: 0xf39a12, roughness: 0.28, clearcoat: 0.7, clearcoatRoughness: 0.25, sheen: 0.5, sheenColor: new THREE.Color(0xffd27a), side: THREE.DoubleSide }));
 
   // bacon crujiente
-  const baconTex = canvasTexture(512, 128, (u, v) => {
+  const baconTex = canvasTexture('bacon', 512, 128, (u, v) => {
     const stripe = Math.sin(v * Math.PI * 5 + fbm(u * 8, v * 3, 1) * 3);
     let c = mix(hex(0x9c2a1a), hex(0x5a150c), fbm(u * 20, v * 5, 4, 4));
     c = mix(c, hex(0xf0c9a2), smooth(0.55, 0.85, stripe) * 0.85);
@@ -538,11 +433,11 @@ function burgerParts() {
   // mermelada casera de bacon y cebolla caramelizada
   const jamGeo = new THREE.SphereGeometry(0.86, 96, 48); jamGeo.scale(1, 0.16, 1);
   displace(jamGeo, 0.18, 5, 9);
-  const jamTex = canvasTexture(256, 256, (u, v) => { const n = fbm(u * 30, v * 30, 7, 4); let c = mix(hex(0x6e2c0c), hex(0x3a1406), n); c = mix(c, hex(0xc4762a), smooth(0.72, 0.9, fbm(u * 50, v * 50, 2, 3)) * 0.7); return c.map(Math.round); });
+  const jamTex = canvasTexture('jam', 256, 256, (u, v) => { const n = fbm(u * 30, v * 30, 7, 4); let c = mix(hex(0x6e2c0c), hex(0x3a1406), n); c = mix(c, hex(0xc4762a), smooth(0.72, 0.9, fbm(u * 50, v * 50, 2, 3)) * 0.7); return c.map(Math.round); });
   const jam = new THREE.Mesh(jamGeo, new THREE.MeshPhysicalMaterial({ map: jamTex, roughness: 0.18, clearcoat: 1, clearcoatRoughness: 0.1 }));
 
   // pan brioche de mantequilla con sésamo
-  const topTex = canvasTexture(512, 256, (u, v) => {
+  const topTex = canvasTexture('bun-top', 512, 256, (u, v) => {
     const crumb = mix(hex(0xf1d9a6), hex(0xe2bf80), fbm(u * 60, v * 20, 2, 4));
     let c = bunCrust(u, v, 7);
     c = mix(c, hex(0x6e300b), smooth(0.0, 0.35, 0.35 - v) * 0.0);
@@ -570,7 +465,7 @@ function burgerParts() {
 
   const layers = [
     { obj: bunBottom, y: 0, label: 'Pan brioche de mantequilla' },
-    { obj: patty, y: 0.3, label: 'Entraña de vaca vieja · 200 g' },
+    { obj: patty, y: 0.3, label: 'Vaca vieja madurada · 180 g' },
     { obj: cheese, y: 0.6, label: 'Cheddar ahumado' },
     { obj: bacon, y: 0.66, label: 'Bacon crujiente' },
     { obj: jam, y: 0.78, label: 'Mermelada casera de bacon' },
@@ -580,72 +475,317 @@ function burgerParts() {
   return layers;
 }
 
-export function initBurger(container, { reduce = false } = {}) {
-  const { renderer, scene, camera } = makeStage(container, { fov: 30 });
-  scene.environmentIntensity = 0.45;
-  const world = new THREE.Group(); scene.add(world);
-  const burger = new THREE.Group(); world.add(burger);
-  scene.add(shadowCatcher(-0.01, 40, 0.45));
-  const layers = burgerParts();
-  layers.forEach((l, i) => { burger.add(l.obj); l.rnd = { rx: (hash(i, 2, 3) - 0.5) * 0.5, rz: (hash(i, 7, 1) - 0.5) * 0.5, ry: (hash(i, 9, 4) - 0.5) * 1.2 }; });
-  const fire = new THREE.PointLight(0xff6a1a, 2.2, 5, 1.8); fire.position.set(1.6, 0.2, 1.6); scene.add(fire);
+/* ================================================================== TOSTA DE BACALAO GRATINADO */
+function tostaParts() {
+  const shape = new THREE.Shape();
+  const pts = 40;
+  for (let i = 0; i <= pts; i++) {
+    const a = (i / pts) * Math.PI * 2;
+    const r = 1 + 0.06 * Math.sin(a * 3 + 1) + 0.04 * Math.sin(a * 5);
+    const x = Math.cos(a) * 1.25 * r, y = Math.sin(a) * 0.62 * r;
+    i ? shape.lineTo(x, y) : shape.moveTo(x, y);
+  }
+  const breadGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.07, bevelSegments: 4, curveSegments: 48 });
+  breadGeo.rotateX(-Math.PI / 2); breadGeo.computeBoundingBox();
+  displace(breadGeo, 0.04, 3, 21);
+  colorize(breadGeo, (x, y, z) => {
+    const top = y > 0.2; const n = fbm(x * 5, y * 5, z * 5, 4);
+    if (top) {
+      let c = mix(hex(0xe2b066), hex(0xb9772c), fbm(x * 9, z * 9, 3, 4));
+      c = mix(c, hex(0x7a3a10), smooth(0.6, 0.85, fbm(x * 4 + 2, z * 4, 6, 3)) * 0.7);
+      return c.map((k) => k * (0.88 + 0.18 * noise3(x * 40, z * 40)));
+    }
+    return mix(hex(0xb8661f), hex(0x6d3510), smooth(0.3, 0.8, n));
+  });
+  const bread = new THREE.Mesh(breadGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }));
 
-  const state = { p: reduce ? 1 : 0, mx: 0, tmx: 0, visible: false, mobile: false };
-  const layout = () => {
-    const w = container.clientWidth, h = container.clientHeight;
-    state.mobile = w / h < 0.9;
-    camera.fov = state.mobile ? 38 : 30;
-    camera.position.set(0, 3.2, state.mobile ? 9.5 : 8.6);
-    camera.lookAt(0, 1.45, 0); camera.updateProjectionMatrix();
-  };
+  // lascas de bacalao
+  const cod = new THREE.Group();
+  const flakeBase = new THREE.SphereGeometry(0.24, 28, 16); flakeBase.scale(1.3, 0.38, 0.8);
+  const rr = mulberry(77);
+  for (let i = 0; i < 11; i++) {
+    const g = flakeBase.clone(); displace(g, 0.09, 6, i * 3);
+    colorize(g, (x, y, z) => { const l = Math.abs(Math.sin((x + z) * 26 + i)); return mix(hex(0xfbf6ec), hex(0xe9dcc5), smooth(0.6, 1, l) * 0.8 + fbm(x * 9, z * 9, i, 2) * 0.2); });
+    const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.45, clearcoat: 0.3, sheen: 0.4, sheenColor: new THREE.Color(0xffffff) }));
+    const a = rr() * Math.PI * 2, r = Math.sqrt(rr());
+    m.position.set(Math.cos(a) * r * 0.8, rr() * 0.05, Math.sin(a) * r * 0.34);
+    m.rotation.set((rr() - 0.5) * 0.4, rr() * Math.PI, (rr() - 0.5) * 0.4);
+    cod.add(m);
+  }
+  // gratinado
+  const grat = new THREE.SphereGeometry(1, 96, 32, 0, Math.PI * 2, 0, Math.PI / 2); grat.scale(1.08, 0.24, 0.54);
+  displace(grat, 0.1, 5, 13);
+  colorize(grat, (x, y, z) => {
+    const n = fbm(x * 6, z * 6, 4, 5), b = fbm(x * 3 + 5, z * 3, 1, 3);
+    let c = mix(hex(0xf2c66a), hex(0xd98f2e), n);
+    c = mix(c, hex(0xa2531a), smooth(0.5, 0.75, b) * 0.9);
+    c = mix(c, hex(0x4e200a), smooth(0.7, 0.88, b) * 0.75);
+    c = mix(c, hex(0xfff0c8), smooth(0.8, 0.95, fbm(x * 14, z * 14, 9, 2)) * 0.5);
+    return c;
+  });
+  const gratin = new THREE.Mesh(grat, new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.38, clearcoat: 0.8, clearcoatRoughness: 0.25 }));
+  const all = [bread, cod, gratin];
+  all.forEach((o) => o.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }));
+  return [
+    { obj: bread, y: 0, label: 'Pan tostado' },
+    { obj: cod, y: 0.3, label: 'Bacalao' },
+    { obj: gratin, y: 0.26, label: 'Gratinado' },
+  ];
+}
+
+/* ================================================================== PAPAS REMOLINO (en trozos) */
+function remolinoParts() {
+  const turns = 9, len = 1.85, rIn = 0.03, rOut = 0.36, SEG = 9;
+  const tex = remolinoTex();
+  const rmat = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.4, side: THREE.DoubleSide, sheen: 0.4, sheenColor: new THREE.Color(0xffd080) });
+  const parts = [];
+  const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 2.5, 12), new THREE.MeshStandardMaterial({ color: 0xd9b57f, roughness: 0.8 }));
+  stick.castShadow = true;
+  parts.push({ obj: stick, y: 0, label: 'Patata natural', stick: true });
+  for (let sgi = 0; sgi < SEG; sgi++) {
+    const NU = 60, NV = 10, pos = [], uv = [];
+    for (let i = 0; i <= NU; i++) {
+      const t = (sgi + i / NU) / SEG, th = t * turns * Math.PI * 2;
+      const swell = Math.sin(Math.PI * clamp(t * 1.08 - 0.04)) ** 0.6;
+      for (let j = 0; j <= NV; j++) {
+        const v = j / NV, r = rIn + (rOut * (0.55 + 0.45 * swell) - rIn) * v;
+        const wave = 0.03 * Math.sin(th * 3 + v * 4) * v + (fbm(th * 0.7, v * 3, 2, 3) - 0.5) * 0.05 * v;
+        pos.push(Math.cos(th) * r, -len / 2 + t * len + (v - 0.5) * 0.09 + wave, Math.sin(th) * r);
+        uv.push(t * turns, v);
+      }
+    }
+    const idx = [];
+    for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, b = a + 1, c = a + NV + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, rmat); m.castShadow = true;
+    parts.push({ obj: m, y: 0, label: null });
+  }
+  return parts;
+}
+
+/* ================================================================== RULETA MIANKA */
+function vmat(opts) { return new THREE.MeshPhysicalMaterial({ vertexColors: true, ...opts }); }
+function mk(geo, m) { const o = new THREE.Mesh(geo, m); o.castShadow = true; o.receiveShadow = true; return o; }
+function ruletaParts() {
+  const parts = [];
+  // fuente de barro
+  const plateGeo = lathe([[0, 0], [1.45, 0], [1.62, 0.05], [1.72, 0.16], [1.66, 0.18], [1.5, 0.1], [0, 0.09]], 128, 40);
+  colorize(plateGeo, (x, y, z) => { const n = fbm(x * 4, y * 4, z * 4, 4); return y > 0.085 && Math.hypot(x, z) < 1.5 ? mix(hex(0x7a3418), hex(0x5c2410), n) : mix(hex(0x8c4220), hex(0x5a2410), n); });
+  const plate = mk(plateGeo, vmat({ roughness: 0.35, clearcoat: 0.8, clearcoatRoughness: 0.2 }));
+  parts.push({ obj: plate, label: null, base: true });
+  const rr = mulberry(9);
+  const place = (i) => { const a = (i / 7) * Math.PI * 2 - Math.PI / 2; return { a, x: Math.cos(a) * 0.95, z: Math.sin(a) * 0.95 }; };
+  const group = (i, label, build) => { const g = new THREE.Group(); const { a, x, z } = place(i); g.position.set(x * 1.05, 0.1, z * 1.05); g.rotation.y = -a; g.scale.setScalar(1.3); build(g); parts.push({ obj: g, label, ang: a }); };
+
+  // 1 lacón (lonchas con pimentón)
+  group(0, 'Lacón', (g) => {
+    for (let k = 0; k < 3; k++) {
+      const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.035, 40, 1); geo.scale(1, 1, 0.7);
+      const pp = geo.attributes.position; for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), z = pp.getZ(i); pp.setY(i, pp.getY(i) + 0.06 * Math.sin(x * 5 + k) * Math.cos(z * 4)); } geo.computeVertexNormals();
+      colorize(geo, (x, y, z) => { const r = Math.hypot(x / 0.3, z / 0.21); let c = mix(hex(0xe9a99a), hex(0xd6857a), fbm(x * 8, z * 8, k, 3)); c = mix(c, hex(0xf5e3d2), smooth(0.85, 0.97, r)); c = mix(c, hex(0xb5261a), noise3(x * 60, z * 60, k) > 0.8 ? 0.9 : 0); return c; });
+      const m = mk(geo, vmat({ roughness: 0.5, clearcoat: 0.4 })); m.position.set((k - 1) * 0.12, k * 0.035, (k - 1) * 0.05); m.rotation.y = k * 0.5; g.add(m);
+    }
+  });
+  // 2 croquetones
+  group(1, 'Croquetones', (g) => { for (let k = 0; k < 2; k++) { const c = croqueta(3 + k * 6); c.rotation.set(Math.PI / 2, 0, k * 0.5 + 0.3); c.position.set((k - 0.5) * 0.3, 0.15, 0); g.add(c); } });
+  // 3 rabas
+  group(2, 'Rabas del Cantábrico', (g) => {
+    for (let k = 0; k < 5; k++) {
+      const geo = new THREE.TorusGeometry(0.12, 0.05, 14, 28); displace(geo, 0.035, 14, k);
+      colorize(geo, (x, y, z) => mix(hex(0xf0c46e), hex(0xc9862e), fbm(x * 20, y * 20, z * 20 + k, 3)));
+      const m = mk(geo, vmat({ roughness: 0.75 })); m.position.set((rr() - 0.5) * 0.45, 0.05 + k * 0.03, (rr() - 0.5) * 0.35); m.rotation.set(Math.PI / 2 + (rr() - 0.5) * 0.7, 0, rr() * 3); g.add(m);
+    }
+  });
+  // 4 setas
+  group(3, 'Setas', (g) => {
+    for (let k = 0; k < 3; k++) {
+      const cap = lathe([[0, 0], [0.17, 0.0], [0.2, 0.03], [0.18, 0.08], [0.1, 0.12], [0, 0.13]], 36, 20); displace(cap, 0.02, 8, k);
+      colorize(cap, (x, y, z) => { let c = mix(hex(0x6e4424), hex(0x3e2412), fbm(x * 10, y * 10, z * 10, 3)); return mix(c, hex(0x3a7a1e), noise3(x * 50, y * 50, z * 50 + k) > 0.82 ? 0.9 : 0); });
+      const m = mk(cap, vmat({ roughness: 0.25, clearcoat: 0.9 })); m.position.set((k - 1) * 0.22, 0.05, (k % 2) * 0.12); m.rotation.set((rr() - 0.5) * 0.6, rr() * 3, (rr() - 0.5) * 0.6); m.scale.setScalar(1.1); g.add(m);
+    }
+  });
+  // 5 alitas
+  group(4, 'Alitas de pollo', (g) => {
+    for (let k = 0; k < 2; k++) {
+      const geo = new THREE.CapsuleGeometry(0.1, 0.32, 10, 20);
+      const pp = geo.attributes.position; for (let i = 0; i < pp.count; i++) { const y = pp.getY(i); pp.setX(i, pp.getX(i) * (1 + 0.35 * Math.cos(y * 6)) + y * y * 0.6); } geo.computeVertexNormals(); displace(geo, 0.03, 9, k);
+      colorize(geo, (x, y, z) => { let c = mix(hex(0xc8701f), hex(0x8a3a10), fbm(x * 9, y * 9, z * 9 + k, 4)); return mix(c, hex(0x4a1c08), smooth(0.72, 0.9, fbm(x * 16, y * 16, z * 16, 2)) * 0.6); });
+      const m = mk(geo, vmat({ roughness: 0.3, clearcoat: 0.8 })); m.rotation.set(Math.PI / 2, 0, (k - 0.5) * 0.9); m.position.set((k - 0.5) * 0.28, 0.1, 0); g.add(m);
+    }
+  });
+  // 6 chorizo frito
+  group(5, 'Chorizo frito', (g) => {
+    for (let k = 0; k < 5; k++) {
+      const geo = new THREE.CylinderGeometry(0.11, 0.11, 0.06, 28); displace(geo, 0.012, 20, k);
+      colorize(geo, (x, y, z) => { const r = Math.hypot(x, z); let c = mix(hex(0xb2321c), hex(0x7a1a0e), fbm(x * 20, y * 20, z * 20, 3)); c = mix(c, hex(0xf2d6c0), noise3(x * 45, z * 45, k) > 0.76 && Math.abs(y) > 0.02 ? 0.85 : 0); return mix(c, hex(0x4a0e06), smooth(0.09, 0.11, r) * 0.7); });
+      const m = mk(geo, vmat({ roughness: 0.3, clearcoat: 0.9 })); m.position.set((rr() - 0.5) * 0.4, 0.04 + k * 0.012, (rr() - 0.5) * 0.3); m.rotation.set((rr() - 0.5) * 0.5, 0, (rr() - 0.5) * 0.5); g.add(m);
+    }
+  });
+  // 7 tigres (mejillones rellenos y rebozados)
+  group(6, 'Tigres', (g) => {
+    for (let k = 0; k < 2; k++) {
+      const shell = new THREE.SphereGeometry(0.2, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2); shell.scale(1.25, 0.6, 0.62);
+      colorize(shell, (x, y, z) => mix(hex(0x1c1f2a), hex(0x2d3346), fbm(x * 14, y * 14, z * 14, 3)));
+      const s1 = mk(shell, vmat({ roughness: 0.2, clearcoat: 1, side: THREE.DoubleSide }));
+      const fill = new THREE.SphereGeometry(0.19, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2); fill.scale(1.18, 0.45, 0.55); displace(fill, 0.04, 12, k);
+      colorize(fill, (x, y, z) => mix(hex(0xe39a3e), hex(0xa5571a), fbm(x * 18, y * 18, z * 18 + k, 3)));
+      const f1 = mk(fill, vmat({ roughness: 0.8 }));
+      const t = new THREE.Group(); t.add(s1, f1); t.position.set((k - 0.5) * 0.36, 0.12, 0); t.rotation.y = k * 0.6; g.add(t);
+    }
+  });
+  return parts;
+}
+
+/* ================================================================== ESCENA GENÉRICA "SE MONTA CON EL SCROLL" */
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const KINDS = {
+  tarta: { label: 'Tarta casera de queso · 5,80 €', cam: { d: 6.6, y: 2.7, look: 0.5, fov: 30, exD: 2.2 } },
+  burger: { label: 'Hamburguesa de entraña · 13,50 €', cam: { d: 8.4, y: 3.2, look: 1.1, fov: 30, exD: 2.4 } },
+  tosta: { label: 'Tosta de bacalao gratinado · 4,30 €', cam: { d: 5.6, y: 2.5, look: 0.25, fov: 30, exD: 1.8 } },
+  remolino: { label: 'Papas remolino · 6 €', cam: { d: 5.6, y: 1.0, look: 0.2, fov: 32, exD: 1.6 } },
+  ruleta: { label: 'Ruleta Mianka · 42 € · para 3', cam: { d: 5.9, y: 4.1, look: 0.0, fov: 32, exD: 2.0 } },
+};
+
+function buildKind(kind) {
+  const rnd = mulberry(kind.length * 977);
+  const items = [];
+  if (kind === 'tarta') {
+    const mats = cakeMaterials();
+    const paper = paperMesh();
+    paper.scale.setScalar(0.92);
+    items.push({ obj: paper, home: new THREE.Vector3(0, 0.002, 0), ex: new THREE.Vector3(0, -0.6, 0), exRot: paper.rotation.clone(), scaleIn: true, scaleTo: 0.92, a: 0, b: 0.3 });
+    const N = 8, step = (Math.PI * 2) / N;
+    for (let i = 0; i < N; i++) {
+      const t0 = Math.PI / 2 - step / 2 + i * step, tm = t0 + step / 2;
+      const geo = wedgeGeometry(t0, step);
+      const c = new THREE.Vector3(Math.cos(tm) * R * 0.55, H / 2, Math.sin(tm) * R * 0.55);
+      geo.translate(-c.x, -c.y, -c.z);
+      const m = new THREE.Mesh(geo, mats); m.castShadow = true; m.receiveShadow = true;
+      const dir = new THREE.Vector3(Math.cos(tm), 0, Math.sin(tm));
+      const order = [0, 4, 2, 6, 1, 5, 3, 7].indexOf(i);
+      items.push({ obj: m, home: c, ex: c.clone().addScaledVector(dir, 1.5 + rnd() * 1.1).add(new THREE.Vector3(0, 0.8 + rnd() * 1.6, 0)), exRot: new THREE.Euler((rnd() - 0.5) * 2.2, (rnd() - 0.5) * 2.4, (rnd() - 0.5) * 2.2), a: 0.05 + order * 0.06, b: 0.35 + order * 0.06, wedge: i });
+    }
+  } else if (kind === 'burger') {
+    burgerParts().forEach((l, i) => items.push({ obj: l.obj, home: new THREE.Vector3(0, l.y, 0), ex: new THREE.Vector3(0, l.y + i * 0.46 + 0.4, 0), exRot: new THREE.Euler((hash(i, 2, 3) - 0.5) * 0.5, (hash(i, 9, 4) - 0.5) * 1.2, (hash(i, 7, 1) - 0.5) * 0.5), label: l.label, a: 0.08 + i * 0.1, b: 0.28 + i * 0.1 }));
+  } else if (kind === 'tosta') {
+    tostaParts().forEach((l, i) => items.push({ obj: l.obj, home: new THREE.Vector3(0, l.y, 0), ex: new THREE.Vector3(0, l.y + 0.7 + i * 0.75, 0), exRot: new THREE.Euler((rnd() - 0.5) * 0.7, (rnd() - 0.5) * 1.4, (rnd() - 0.5) * 0.7), label: l.label, a: 0.08 + i * 0.2, b: 0.32 + i * 0.2 }));
+  } else if (kind === 'remolino') {
+    const ps = remolinoParts();
+    ps.forEach((l, i) => {
+      if (l.stick) items.push({ obj: l.obj, home: new THREE.Vector3(), ex: new THREE.Vector3(0, -2.6, 0), exRot: new THREE.Euler(), label: 'El pincho', a: 0.02, b: 0.18 });
+      else { const k = i - 1; const a = k * 2.1; items.push({ obj: l.obj, home: new THREE.Vector3(), ex: new THREE.Vector3(Math.cos(a) * (1.4 + rnd()), (k - 4) * 0.35 + 0.3, Math.sin(a) * (1.0 + rnd()) * 0.6), exRot: new THREE.Euler((rnd() - 0.5) * 1.6, (rnd() - 0.5) * 3, (rnd() - 0.5) * 1.6), label: k === 0 ? 'Patata en espiral' : k === 8 ? 'Recién frita' : null, a: 0.14 + k * 0.065, b: 0.32 + k * 0.065 }); }
+    });
+  } else if (kind === 'ruleta') {
+    ruletaParts().forEach((l, i) => {
+      if (l.base) { items.push({ obj: l.obj, home: new THREE.Vector3(), ex: new THREE.Vector3(0, -0.8, 0), exRot: new THREE.Euler(), scaleIn: true, a: 0, b: 0.2 }); return; }
+      const home = l.obj.position.clone(); const dir = new THREE.Vector3(Math.cos(l.ang), 0, Math.sin(l.ang));
+      items.push({ obj: l.obj, home, homeRotY: l.obj.rotation.y, ex: home.clone().addScaledVector(dir, 1.6).add(new THREE.Vector3(0, 1.6 + rnd(), 0)), exRot: new THREE.Euler((rnd() - 0.5) * 1.5, l.obj.rotation.y + (rnd() - 0.5) * 2, (rnd() - 0.5) * 1.5), label: l.label, a: 0.12 + (i - 1) * 0.095, b: 0.3 + (i - 1) * 0.095 });
+    });
+  }
+  return items;
+}
+
+export async function initShowcase(container, kind, { reduce = false, onFrame } = {}) {
+  const cfg = KINDS[kind];
+  const stage = makeStage(container, { fov: cfg.cam.fov });
+  const { scene, camera } = stage;
+  const root = new THREE.Group(); scene.add(root);
+  const spin = new THREE.Group(); root.add(spin);
+  scene.add(shadowCatcher(-0.01, 40, kind === 'burger' ? 0.45 : 0.3));
+  await nextFrame();
+  const items = buildKind(kind);
+  items.forEach((it) => { if (!it.homeRot) it.homeRot = it.obj.rotation.clone(); spin.add(it.obj); });
+  if (kind === 'tosta') spin.scale.setScalar(1.08);
+  await texturesReady();
+  await nextFrame();
+
+  const state = { slice: -1, p: reduce ? 1 : 0, mx: 0, tmx: 0, my: 0, tmy: 0, active: false, mobile: false };
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), tmp = new THREE.Vector3(), e = new THREE.Euler();
+  let t = 0;
+  const layout = () => { state.mobile = container.clientWidth < 520; };
   layout(); new ResizeObserver(layout).observe(container);
 
-  let t = 0;
   const update = (dt) => {
     t += dt;
-    state.mx += (state.tmx - state.mx) * 0.06;
+    state.mx += (state.tmx - state.mx) * 0.07; state.my += (state.tmy - state.my) * 0.07;
     const p = state.p;
-    const n = layers.length;
-    const gap = 0.46;
-    layers.forEach((l, i) => {
-      // se monta de abajo arriba: cada capa baja a su sitio en su tramo
-      const a = 0.12 + (i / n) * 0.55, b = a + 0.2;
-      const k = easeOutBack(clamp((p - a) / (b - a)));
-      const exY = l.y + i * gap + 0.4;
-      l.obj.position.y = lerp(exY, l.y, k) + (1 - k) * Math.sin(t * 1.1 + i) * 0.04;
-      l.obj.rotation.set(l.rnd.rx * (1 - k), l.rnd.ry * (1 - k), l.rnd.rz * (1 - k));
-    });
-    const press = smooth(0.86, 0.92, p) * (1 - smooth(0.92, 1, p));
-    burger.scale.set(1 + press * 0.04, 1 - press * 0.06, 1 + press * 0.04);
-    burger.rotation.y = -0.5 + p * 1.6 + t * 0.12 + state.mx * 0.5;
-    world.position.y = -0.35;
-    world.position.x = state.mobile ? 0.6 : 0;
-    const ex = 1 - smooth(0.12, 0.85, p);
-    const dist = (state.mobile ? 9.5 : 8.6) + ex * 2.4;
-    camera.position.set(0, 3.2 + ex * 0.8, dist);
-    camera.lookAt(0, 1.1 + ex * 1.15, 0);
-    fire.intensity = 2.2 + Math.sin(t * 9) * 0.35 + Math.sin(t * 23) * 0.2;
+    let built = 0;
+    for (const it of items) {
+      const k = clamp((p - it.a) / (it.b - it.a));
+      const kk = easeOutBack(k);
+      built += k;
+      it.k = k;
+      it.obj.position.lerpVectors(it.ex, it.home, kk);
+      if (k < 1) it.obj.position.y += Math.sin(t * 1.2 + it.a * 30) * 0.05 * (1 - k);
+      qa.setFromEuler(it.exRot); qb.setFromEuler(it.homeRot); it.obj.quaternion.slerpQuaternions(qa, qb, clamp(kk));
+      if (it.scaleIn) it.obj.scale.setScalar(Math.max(0.001, easeOutBack(k)) * (it.scaleTo || 1));
+    }
+    const done = smooth(0.82, 0.95, p);
+    // giro lento, más vivo mientras se monta
+    spin.rotation.y = (kind === 'ruleta' ? -0.35 : -0.45) + t * (kind === 'remolino' ? 0.35 : 0.1) + p * (kind === 'ruleta' ? 0.9 : 1.4) + state.mx * 0.45;
+    spin.rotation.x = state.my * 0.08;
+    if (kind === 'remolino') spin.rotation.z = -0.32;
+    if (kind === 'tosta') spin.rotation.x = 0.12 + state.my * 0.08;
+    if (kind === 'remolino') { root.position.y = 0.2; }
+    // tarta: al final sale hacia ti la porción que mira a cámara, enseñando la crema
+    if (kind === 'tarta') {
+      const so = easeInOut(smooth(0.76, 1, p));
+      if (so <= 0) state.slice = -1;
+      else {
+        const N = 8, step = (Math.PI * 2) / N;
+        if (state.slice < 0) state.slice = ((Math.round(spin.rotation.y / step) % N) + N) % N;
+        const w = items.find((i) => i.wedge === state.slice);
+        const tm = Math.PI / 2 + state.slice * step;
+        w.obj.position.x += Math.cos(tm) * 0.7 * so; w.obj.position.z += Math.sin(tm) * 0.7 * so;
+        tmp.set(0, 0.38 * so, 1.0 * so).applyAxisAngle(Y_AXIS, -spin.rotation.y);
+        w.obj.position.add(tmp);
+        qa.setFromAxisAngle(Y_AXIS, 1.05 * so); w.obj.quaternion.premultiply(qa);
+        e.set(0.22 * so, 0, 0); qa.setFromEuler(e); w.obj.quaternion.premultiply(qa);
+      }
+    }
+    // cámara: se aleja mientras las piezas vuelan y se acerca al montarse
+    const ex = 1 - smooth(0.05, 0.85, p);
+    const c = cfg.cam, mob = state.mobile ? (kind === 'ruleta' ? 1.5 : kind === 'tarta' ? 1.25 : 1.15) : 1;
+    camera.position.set(0, c.y + ex * 0.6, (c.d + ex * c.exD) * mob);
+    camera.lookAt(0, c.look + ex * (kind === 'burger' ? 1.1 : kind === 'tosta' ? 0.7 : kind === 'remolino' ? 0 : 0.5), 0);
+    return done;
   };
-  const project = (i) => {
-    const l = layers[i]; const v = new THREE.Vector3(); l.obj.getWorldPosition(v);
-    v.x -= 1.12; v.y += 0.12; v.project(camera);
-    return { x: (v.x * 0.5 + 0.5) * container.clientWidth, y: (-v.y * 0.5 + 0.5) * container.clientHeight, o: 1 - smooth(0.12 + (i / layers.length) * 0.55 + 0.05, 0.12 + (i / layers.length) * 0.55 + 0.18, state.p) };
+
+  // etiquetas: cada pieza enseña su nombre mientras vuela y la final al terminar
+  const labelItems = items.filter((i) => i.label);
+  const project = () => {
+    const W = container.clientWidth, Hh = container.clientHeight;
+    const out = labelItems.map((it) => {
+      it.obj.getWorldPosition(tmp); tmp.y += 0.15; tmp.project(camera);
+      const x = (tmp.x * 0.5 + 0.5) * W, y = (-tmp.y * 0.5 + 0.5) * Hh;
+      const o = (1 - smooth(0.55, 1, it.k)) * smooth(it.a - 0.08, it.a, state.p + 0.0001);
+      return { text: it.label, x, y, o, side: x < W / 2 ? 'l' : 'r' };
+    });
+    return { parts: out, final: { text: cfg.label, o: smooth(0.82, 0.95, state.p) } };
   };
 
   let last = performance.now(), raf = 0;
   const loop = (now) => {
     raf = 0; const dt = Math.min(0.05, (now - last) / 1000); last = now;
-    update(dt); renderer.render(scene, camera);
-    if (state.visible && !reduce) raf = requestAnimationFrame(loop);
+    update(dt); stage.render(dt); onFrame?.();
+    if (state.active) raf = requestAnimationFrame(loop);
   };
   return {
-    state, project, labels: layers.map((l) => l.label),
-    setVisible(v) { state.visible = v; if (v && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); } },
-    pointer(x) { state.tmx = x; },
-    renderOnce() { update(0.016); renderer.render(scene, camera); },
+    state, project, labels: labelItems.map((i) => i.label), finalLabel: cfg.label,
+    setActive(v) { state.active = v; if (v) { stage.attach(); if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); } } },
+    pointer(x, y = 0) { state.tmx = x; state.tmy = y; },
+    renderOnce() { update(0.016); stage.attach(); stage.render(0.016); onFrame?.(); },
+    canvas: () => stage.renderer.domElement,
   };
 }
 
+/* ---------- modo "bake": genera todas las texturas para guardarlas como WebP */
+export function bakeAll() {
+  cakeMaterials(); paperMesh(); croqueta(3); croqueta(9); burgerParts(); remolinoTex();
+  return Object.fromEntries(Object.entries(baked).map(([k, cv]) => [k, cv.toDataURL('image/png')]));
+}
+
 export function webglOK() {
+  if (/[?&]nogl/.test(location.search)) return false;
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; }
 }
