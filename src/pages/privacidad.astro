@@ -1,0 +1,25 @@
+---
+import Base from '../layouts/Base.astro';
+import { info } from '../data/taberna.js';
+---
+<Base title="Privacidad y aviso legal · Taberna Mianka">
+  <main class="legal">
+    <a class="back" href="/">← Volver a Taberna Mianka</a>
+    <h1>Privacidad y aviso legal</h1>
+    <p>Este sitio web pertenece a <strong>{info.razonSocial}</strong>, {info.direccion}, {info.cp} {info.ciudad}. Contacto: <a href={`mailto:${info.email}`}>{info.email}</a> · {info.telefonos[0].value}.</p>
+
+    <h2>Qué datos recogemos</h2>
+    <p>Solo recogemos la información necesaria para atenderte: tu nombre, un número de contacto y tus preferencias de servicio cuando haces una reserva por teléfono o nos escribes. La usamos para mejorar tu experiencia y para comunicarnos contigo.</p>
+
+    <h2>Cómo los protegemos</h2>
+    <p>Aplicamos medidas estrictas de seguridad: cifrado, protocolos de seguridad, acceso restringido a la información y formación de nuestro equipo en privacidad.</p>
+
+    <h2>Cookies y servicios de terceros</h2>
+    <p>Esta web no usa cookies de seguimiento ni publicidad, y no carga mapas ni traductores de terceros. El enlace a Google Maps solo se abre si haces clic en él.</p>
+
+    <h2>Tus derechos</h2>
+    <p>Puedes pedir acceso, rectificación o supresión de tus datos escribiendo a <a href={`mailto:${info.email}`}>{info.email}</a>.</p>
+
+    <p>© {new Date().getFullYear()} {info.razonSocial}. Todos los derechos reservados.</p>
+  </main>
+</Base>

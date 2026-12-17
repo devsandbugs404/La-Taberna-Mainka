@@ -1,0 +1,48 @@
+---
+import '@fontsource-variable/fraunces/full.css';
+import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource/dm-mono/400.css';
+import '@fontsource/dm-mono/500.css';
+import '../styles/global.css';
+
+const {
+  title = 'Taberna Mianka · Bar & Grill en Valladolid desde 1987',
+  description = 'Taberna Mianka, bar y grill en Valladolid desde 1987. Patatas remolino, tostas, ruletas para compartir, cachopos, chuletón y la famosa tarta de queso. Paseo del Renacimiento 4. Reservas: 670 915 109.',
+} = Astro.props;
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="theme-color" content="#141210" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta property="og:type" content="restaurant" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:locale" content="es_ES" />
+    <script type="application/ld+json" set:html={JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'BarOrPub',
+      name: 'Taberna Mianka',
+      servesCuisine: ['Tapas', 'Española', 'Parrilla'],
+      foundingDate: '1987',
+      telephone: '+34670915109',
+      email: 'tabernamiankava@gmail.com',
+      address: {
+        '@type': 'PostalAddress',
+        streetAddress: 'Paseo del Renacimiento, 4',
+        postalCode: '47010',
+        addressLocality: 'Valladolid',
+        addressCountry: 'ES',
+      },
+      sameAs: ['https://www.instagram.com/tabernamiankavalladolid'],
+      acceptsReservations: 'True',
+    })} />
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

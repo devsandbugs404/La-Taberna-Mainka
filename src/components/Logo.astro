@@ -1,0 +1,19 @@
+---
+// Reconstrucción vectorial del sello de Taberna Mianka (T + copa/hojas).
+// Si el cliente tiene el logo original en SVG, sustituir este archivo.
+const { class: cls = '', title = 'Taberna Mianka' } = Astro.props;
+---
+<svg class={`logo ${cls}`} viewBox="0 0 100 120" role="img" aria-label={title}>
+  <path class="logo__t" d="M20 4h60v14H57v48l-7 10-7-10V18H20z" />
+  <path class="logo__block" d="M10 28h80v86H10z" />
+  <path class="logo__tulip" d="M40 114C40 97 30 72 14 36c10 10 25 24 36 46 11-22 26-36 36-46-16 36-26 61-26 78z" />
+  <path class="logo__stem" d="M43 28v38l7 10 7-10V28z" />
+  <path class="logo__hair" d="M41.5 30v36.5L50 79l8.5-12.5V30" />
+</svg>
+
+<style>
+  .logo { display: block; height: auto; }
+  .logo__t, .logo__block, .logo__stem { fill: currentColor; }
+  .logo__tulip { fill: var(--logo-bg, var(--papel)); }
+  .logo__hair { fill: none; stroke: var(--logo-bg, var(--papel)); stroke-width: 1.4; }
+</style>

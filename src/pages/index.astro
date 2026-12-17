@@ -1,0 +1,327 @@
+---
+import Base from '../layouts/Base.astro';
+import Logo from '../components/Logo.astro';
+import Famosas from '../components/Famosas.astro';
+import { info, historia, carta, suplementos, menus } from '../data/taberna.js';
+
+const anios = new Date().getFullYear() - info.desde;
+const word = 'MIANKA'.split('');
+
+const marquee1 = ['Patatas remolino', 'Tostas del Mianka', 'Ruletas para compartir', 'Cachopos', 'Chuletón', 'Tarta de queso', 'Helados de Baonza'];
+const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cubierta', 'Bar & Grill', 'Valladolid'];
+---
+<Base>
+  <!-- ============ PRELOADER ============ -->
+  <div class="loader" data-loader aria-hidden="true">
+    <div class="loader__inner">
+      <Logo class="loader__logo" />
+      <div class="loader__year"><span data-loader-year>1987</span></div>
+      <p class="loader__msg">Tirando la primera caña…</p>
+    </div>
+    <div class="loader__bar"><i data-loader-bar></i></div>
+  </div>
+
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- ============ NAV ============ -->
+  <header class="nav" data-nav>
+    <a href="#top" class="nav__brand" data-scrollto>
+      <Logo class="nav__logo" />
+      <span>Taberna<br />Mianka</span>
+    </a>
+    <nav class="nav__links" aria-label="Principal">
+      <a href="#historia" data-scrollto>Quiénes somos</a>
+      <a href="#famosas" data-scrollto>Las famosas</a>
+      <a href="#carta" data-scrollto>Carta</a>
+      <a href="#menus" data-scrollto>Menús</a>
+      <a href="#visitanos" data-scrollto>Contacto</a>
+    </nav>
+    <a class="nav__cta" href={info.telefonos[0].href} data-magnetic>
+      <span class="nav__glass" aria-hidden="true"><i data-progress-beer></i></span>
+      <span>Reservar</span>
+    </a>
+    <button class="nav__burger" aria-expanded="false" aria-controls="menu-movil" data-burger>
+      <span></span><span></span><b>Menú</b>
+    </button>
+  </header>
+
+  <div class="mmenu" id="menu-movil" data-mmenu>
+    <nav aria-label="Móvil">
+      <a href="#historia" data-scrollto>Quiénes somos</a>
+      <a href="#famosas" data-scrollto>Las famosas</a>
+      <a href="#carta" data-scrollto>La carta</a>
+      <a href="#menus" data-scrollto>Menús cerrados</a>
+      <a href="#visitanos" data-scrollto>Contacto</a>
+    </nav>
+    <a class="mmenu__tel" href={info.telefonos[0].href}>{info.telefonos[0].value}</a>
+  </div>
+
+  <main id="main">
+    <!-- ============ HERO ============ -->
+    <section class="hero" id="top">
+      <div class="hero__media" aria-hidden="true">
+        <img src="/img/barra.webp" alt="" width="1900" height="1262" fetchpriority="high" decoding="async" />
+      </div>
+      <div class="hero__scrim" aria-hidden="true"></div>
+
+      <p class="hero__kicker"><span>Bar &amp; Grill</span><span>Valladolid</span></p>
+      <h1 class="hero__title" aria-label="Taberna Mianka">
+        <span class="hero__taberna" aria-hidden="true"><span>Taberna</span></span>
+        <span class="hero__word" aria-hidden="true">
+          {word.map((c, i) => <span class="hero__char" style={`--i:${i}`}><span>{c}</span></span>)}
+        </span>
+      </h1>
+      <div class="hero__meta">
+        <span class="hero__since"><b>Desde</b> {info.desde}</span>
+        <p class="hero__intro">{info.intro}</p>
+      </div>
+      <div class="hero__seal" aria-hidden="true">
+        <svg viewBox="0 0 200 200">
+          <defs><path id="sealPath" d="M100 100m-78 0a78 78 0 1 1 156 0a78 78 0 1 1-156 0" /></defs>
+          <text><textPath href="#sealPath">TABERNA DE BARRIO · DESDE 1987 · VALLADOLID · </textPath></text>
+        </svg>
+        <Logo class="hero__seal-logo" />
+      </div>
+      <a class="hero__down" href="#cana" data-scrollto>
+        <span>Baja, que te ponemos una caña</span>
+        <svg viewBox="0 0 24 40" aria-hidden="true"><path d="M12 2v34M4 28l8 8 8-8" /></svg>
+      </a>
+    </section>
+
+    <!-- ============ LA CAÑA (pin) ============ -->
+    <section class="cana" id="cana" aria-label="La caña">
+      <div class="cana__stage">
+        <figure class="cana__pour">
+          <img src="/img/tirando.webp" alt="Una caña tirándose en el grifo de la barra" width="895" height="1342" loading="lazy" decoding="async" />
+        </figure>
+        <img class="cana__glass" src="/img/c-cana.webp" alt="Caña con la espuma rebosando" width="558" height="941" loading="lazy" decoding="async" />
+        <div class="cana__copy cana__copy--l">
+          <p class="cana__line" data-cana-line><span class="eyebrow">Primero</span>una caña<em>.</em></p>
+          <p class="cana__line" data-cana-line><span class="eyebrow">Bien tirada</span>con su espuma<em>.</em></p>
+        </div>
+        <div class="cana__copy cana__copy--r">
+          <p class="cana__line" data-cana-line><span class="eyebrow">Desde {info.desde}</span>en La Rondilla<em>.</em></p>
+          <p class="cana__line" data-cana-line><span class="eyebrow">Y después</span>lo que pidas<em>.</em></p>
+        </div>
+        <div class="cana__fade" data-cana-fade aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <!-- ============ HISTORIA ============ -->
+    <section class="hist" id="historia">
+      <header class="hist__head">
+        <p class="eyebrow">Quiénes somos</p>
+        <h2 class="display reveal-words"><span data-anios>{anios}</span> años sirviendo<br />al barrio, <em>sin perder el acento.</em></h2>
+      </header>
+      <div class="hist__pin">
+        <div class="hist__track" data-hist-track>
+          <svg class="hist__river" viewBox="0 0 3000 300" preserveAspectRatio="none" aria-hidden="true">
+            <path class="hist__river-line" data-river d="M0 180C200 120 360 250 600 190S980 90 1200 160 1600 260 1800 190 2200 80 2400 150 2800 240 3000 170" />
+          </svg>
+          <span class="hist__river-label">Río Pisuerga</span>
+          {historia.map((h, i) => (
+            <article class="hist__panel" data-hist-panel>
+              <p class="hist__year" aria-label={h.anio}>
+                {h.anio.split('').map((c) => <span class="hist__ych"><span>{c === ' ' ? '\u00a0' : c}</span></span>)}
+              </p>
+              <span class="hist__dot" aria-hidden="true"></span>
+              <h3>{h.titulo}</h3>
+              <p>{h.texto}</p>
+              <span class="hist__n">0{i + 1}</span>
+            </article>
+          ))}
+        </div>
+      </div>
+      <div class="stats">
+        {info.cifras.map((c) => (
+          <div class="stat">
+            <p class="stat__n">
+              {c.prefijo}<span data-count={c.valor === 'anios' ? anios : c.valor}>0</span>{c.sufijo}
+            </p>
+            <p class="stat__l">{c.label}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+
+    <Famosas />
+
+    <!-- ============ MARQUEE ============ -->
+    <div class="belts" aria-hidden="true">
+      <div class="belt belt--a"><div class="belt__inner" data-belt="1">
+        {[0, 1].map(() => marquee1.map((m) => <span>{m}<i>✶</i></span>))}
+      </div></div>
+      <div class="belt belt--b"><div class="belt__inner" data-belt="-1">
+        {[0, 1].map(() => marquee2.map((m) => <span>{m}<i>●</i></span>))}
+      </div></div>
+    </div>
+
+    <!-- ============ LA CARTA ============ -->
+    <section class="carta" id="carta">
+      <aside class="carta__side">
+        <div class="carta__brand" aria-hidden="true"><span>Taberna</span><b>MIANKA</b></div>
+        <nav class="carta__index" aria-label="Secciones de la carta">
+          {carta.map((c) => <a href={`#c-${c.id}`} data-carta-link={c.id} data-scrollto>{c.titulo}</a>)}
+        </nav>
+      </aside>
+      <div class="carta__body">
+        <header class="carta__head">
+          <p class="eyebrow">Nuestra carta</p>
+          <h2 class="display reveal-words">Comida casera, <em>con un toque de ahora.</em></h2>
+          <p class="carta__lede">Raciones para chuparse los dedos, cachopos para compartir y cuchara los jueves de invierno. Pregunta en barra por las tostas del día.</p>
+        </header>
+        {carta.map((c) => (
+          <section class="carta__sec" id={`c-${c.id}`} data-carta-sec={c.id}>
+            <h3 class="carta__title"><span>{c.titulo}</span></h3>
+            {c.nota && <p class="carta__nota">* {c.nota}</p>}
+            <ul class="carta__list">
+              {c.platos.map((pl) => (
+                <li class={`plato ${pl.star ? 'plato--star' : ''}`} data-plato>
+                  <div class="plato__row">
+                    <span class="plato__n">{pl.n}{pl.star && <i class="plato__badge">La famosa</i>}</span>
+                    <span class="plato__dots" aria-hidden="true"></span>
+                    <span class="plato__p">{pl.p}<small>€</small></span>
+                  </div>
+                  {pl.d && <p class="plato__d">{pl.d}</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+        <footer class="carta__foot">
+          <div>
+            <h4>Suplementos</h4>
+            <ul>{suplementos.map((s) => <li><span>{s.n}</span><b>{s.p}€</b></li>)}</ul>
+          </div>
+          <div>
+            <h4>Alérgenos</h4>
+            <p>Consulta los alérgenos de cada plato con nuestro equipo de sala. Te informamos encantados.</p>
+          </div>
+        </footer>
+      </div>
+    </section>
+
+    <!-- ============ BRASA + MENÚS ============ -->
+    <section class="brasa" id="menus">
+      <canvas class="brasa__embers" data-embers aria-hidden="true"></canvas>
+      <div class="brasa__intro">
+        <div class="brasa__copy">
+          <p class="eyebrow">Bar &amp; Grill</p>
+          <h2 class="display reveal-words">Aquí la brasa <em>no se apaga.</em></h2>
+          <p>Entrecot, chuletón de 1.200 gramos, carne madurada de vaca vieja y cachopos para dos. Y para que no tengas que pensar, menús cerrados.</p>
+        </div>
+        <figure class="brasa__media">
+          <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+            <filter id="heat" x="0" y="0" width="100%" height="100%">
+              <feTurbulence data-heat type="fractalNoise" baseFrequency="0.008 0.045" numOctaves="2" seed="3" result="n" />
+              <feDisplacementMap in="SourceGraphic" in2="n" scale="7" xChannelSelector="R" yChannelSelector="G" />
+            </filter>
+          </svg>
+          <img class="brasa__img" src="/img/brasa.webp" alt="Chuletón con hueso en la parrilla, sobre las brasas" width="895" height="1342" loading="lazy" decoding="async" />
+          <img class="brasa__img brasa__img--heat" src="/img/brasa.webp" alt="" aria-hidden="true" width="895" height="1342" loading="lazy" decoding="async" />
+          <figcaption>Brasa de leña · Chuletón de 1.200 g</figcaption>
+        </figure>
+      </div>
+
+      <div class="menus" data-menus>
+        <header class="menus__head">
+          <p class="eyebrow">Menús cerrados</p>
+          <h2 class="display">Elige y <em>a la mesa.</em></h2>
+        </header>
+        <div class="menus__stack">
+          {menus.map((m, i) => (
+            <article class={`menu-card menu-card--${m.id}`} data-menu-card style={`--r:${[-3, 2.5, -1.5, 3][i]}deg`}>
+              <div class="menu-card__top">
+                <Logo class="menu-card__logo" />
+                <span>Taberna Mianka · Desde 1987</span>
+              </div>
+              <p class="menu-card__kicker">{m.kicker}</p>
+              <h3 class="menu-card__title">{m.titulo}</h3>
+              <ul>{m.incluye.map((x) => <li>{x}</li>)}</ul>
+              <div class="menu-card__foot">
+                <p class="menu-card__price">{m.precio}<small>{m.unidad}</small></p>
+                <a href={info.telefonos[0].href} class="menu-card__cta">Reservar · {info.telefonos[0].value}</a>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ POSTRES ============ -->
+    <section class="postres" id="postres" data-postres>
+      <div class="postres__stage">
+        <div class="postres__copy">
+          <p class="eyebrow">Para terminar</p>
+          <h2 class="display">Aviso importante:<br /><em>no podrás controlar tu gula.</em></h2>
+          <ul class="postres__list">
+            {carta.find((c) => c.id === 'postres').platos.map((pl) => <li data-postre><span>{pl.n}</span><b>{pl.p}€</b></li>)}
+          </ul>
+          <p class="postres__baonza">Y la leche helada de <strong>Baonza</strong>, de Tordesillas.</p>
+        </div>
+        <figure class="postres__photo">
+          <img src="/img/tarta.webp" alt="Tarta de queso casera recién cortada" width="873" height="1376" loading="lazy" decoding="async" />
+        </figure>
+      </div>
+    </section>
+
+    <!-- ============ VISÍTANOS ============ -->
+    <section class="visit" id="visitanos">
+      <header class="visit__head">
+        <p class="eyebrow">Ven a vernos</p>
+        <h2 class="visit__big"><span class="reveal-line">¿Te guardamos</span><span class="reveal-line"><em>una mesa?</em></span></h2>
+        <a class="visit__tel" href={info.telefonos[0].href} data-magnetic>
+          <span>{info.telefonos[0].value}</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M8 5h11v11" /></svg>
+        </a>
+        <p class="visit__note">Las reservas se hacen por teléfono. También en el {info.telefonos[1].value}.</p>
+      </header>
+
+      <div class="visit__grid">
+        <a class="visit__map" href={info.maps} target="_blank" rel="noopener" aria-label="Abrir ubicación en Google Maps">
+          <img class="visit__mapimg" src="/img/mapa.webp" alt="Mapa de la zona: Paseo del Renacimiento junto al río Pisuerga" width="1406" height="854" loading="lazy" decoding="async" />
+          <span class="map__pin" aria-hidden="true"><i></i></span>
+          <span class="map__osm">© OpenStreetMap contributors</span>
+          <span class="visit__maplink">Abrir en Google Maps ↗</span>
+        </a>
+        <dl class="visit__info">
+          <div><dt>Dirección</dt><dd>{info.direccion}<br />{info.cp} {info.ciudad}</dd></div>
+          <div><dt>Reservas</dt><dd>{info.telefonos.map((t) => <a href={t.href}>{t.value}</a>)}</dd></div>
+          <div><dt>Escríbenos</dt><dd><a href={`mailto:${info.email}`}>{info.email}</a></dd></div>
+          <div><dt>Síguenos</dt><dd><a href={info.instagram.url} target="_blank" rel="noopener">{info.instagram.handle}</a></dd></div>
+          <div><dt>Terraza</dt><dd>Cubierta, junto al río Pisuerga</dd></div>
+          <div><dt>Horario</dt><dd>{info.horario ?? 'Llámanos y te lo contamos'}</dd></div>
+        </dl>
+      </div>
+    </section>
+  </main>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="foot">
+    <div class="foot__inner">
+      <div class="foot__cols">
+        <div><Logo class="foot__logo" /><p>Taberna de barrio desde {info.desde}.<br />Bar &amp; Grill en Valladolid.</p></div>
+        <nav aria-label="Pie">
+          <a href="#historia" data-scrollto>Quiénes somos</a>
+          <a href="#carta" data-scrollto>Nuestra carta</a>
+          <a href="#menus" data-scrollto>Menús cerrados</a>
+          <a href="#visitanos" data-scrollto>Contacto</a>
+        </nav>
+        <div>
+          <a href={info.telefonos[0].href}>{info.telefonos[0].value}</a>
+          <a href={info.telefonos[1].href}>{info.telefonos[1].value}</a>
+          <a href={info.instagram.url} target="_blank" rel="noopener">Instagram</a>
+        </div>
+      </div>
+      <p class="foot__word" aria-hidden="true">{word.map((c) => <span>{c}</span>)}</p>
+      <div class="foot__legal">
+        <span>© {new Date().getFullYear()} {info.razonSocial}. Todos los derechos reservados.</span>
+        <a href="/privacidad/">Privacidad y aviso legal</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    import '../scripts/main.js';
+  </script>
+</Base>

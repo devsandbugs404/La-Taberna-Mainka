@@ -1,0 +1,133 @@
+---
+// "Las famosas" — escenario fijado con el scroll, adaptado del diseño
+// Smoothie Slider (MotionSites): cada plato inunda la pantalla de un color plano,
+// palabra gigante detrás del plato (fotografía real recortada), piezas reales
+// flotando a distintas profundidades y cortinilla con parallax por capas.
+//
+// Las fotos son de Pexels (licencia libre) y están como sustitutas:
+// cambiarlas por fotos de los platos del propio local en public/img/.
+
+// [imagen, x%, y%, ancho en vmin, rotación]
+const famosas = [
+  {
+    id: 'remolino', word: 'Remolino', bg: '#e58a10', tab: 'Remolino',
+    product: { src: '/img/c-remolino.webp', w: 1100, h: 733, alt: 'Papas remolino en su pincho', kind: 'cut' },
+    pieces: [],
+    corner: [['/img/c-remolino.webp', -14, 58, 46, 18], ['/img/c-remolino.webp', 80, -10, 36, -24]],
+  },
+  {
+    id: 'tosta', word: 'Tostas', bg: '#34432c', tab: 'Tostas',
+    product: { src: '/img/c-tostas.webp', w: 594, h: 600, alt: 'Tostas con tomate recién hechas', kind: 'cut' },
+    pieces: [['/img/c-tosta1.webp', 12, 20, 20, -14], ['/img/c-tosta2.webp', 72, 64, 22, 12]],
+    corner: [['/img/c-tosta1.webp', -8, 66, 40, 20], ['/img/c-tosta2.webp', 84, -4, 34, -10]],
+  },
+  {
+    id: 'ruleta', word: 'Ruletas', bg: '#9c3a22', tab: 'Ruletas',
+    product: { src: '/img/r-mesa.webp', w: 900, h: 900, alt: 'Mesa de raciones para compartir vista desde arriba', kind: 'round' },
+    pieces: [['/img/c-croqueta.webp', 16, 18, 11, -30], ['/img/c-bravas.webp', 76, 62, 20, 8]],
+    corner: [['/img/c-croquetas-plato.webp', -10, 62, 42, 14], ['/img/c-croqueta.webp', 86, -2, 22, 40]],
+  },
+  {
+    id: 'huevos', word: 'Huevos', bg: '#1f2d3b', tab: 'Huevos rotos',
+    product: { src: '/img/r-huevos.webp', w: 900, h: 900, alt: 'Huevo roto con patatas fritas y pimiento', kind: 'round' },
+    pieces: [['/img/c-bravas.webp', 14, 62, 18, -10]],
+    corner: [['/img/c-croquetas-plato.webp', 82, -6, 36, -18]],
+  },
+];
+const bob = (k) => `--dur:${(4 + ((k * 37) % 18) / 10).toFixed(2)}s;--del:-${((k * 53) % 40) / 10}s`;
+---
+<section class="famosas" id="famosas">
+  <header class="famosas__head">
+    <p class="eyebrow">Las famosas</p>
+    <h2 class="display reveal-words">Lo que viene a pedir <em>toda Valladolid.</em></h2>
+  </header>
+
+  <div class="fam" data-fam>
+    <div class="fam__stage">
+      <div class="fam__tabs" role="tablist" aria-label="Las famosas">
+        {famosas.map((f, i) => (
+          <button type="button" role="tab" data-fam-tab={i} aria-selected={i === 0 ? 'true' : 'false'}>{f.tab}</button>
+        ))}
+        <span class="fam__underline" data-fam-underline aria-hidden="true"></span>
+      </div>
+
+      {famosas.map((f, i) => (
+        <article class={`fam__slide fam__slide--${f.id}`} data-fam-slide={i} style={`--bg:${f.bg};z-index:${famosas.length - i}`}>
+          <div class="fam__layer fam__word" data-layer="word" aria-hidden="true"><span>{f.word}</span></div>
+          <div class="fam__layer fam__shadow" data-layer="shadow" aria-hidden="true"><i class={f.product.kind === 'round' ? 'is-round' : ''}></i></div>
+          <div class="fam__layer fam__product" data-layer="product">
+            <img
+              class={`fam__img fam__img--${f.product.kind}`}
+              data-fam-img
+              src={f.product.src}
+              alt={f.product.alt}
+              width={f.product.w}
+              height={f.product.h}
+              loading={i === 0 ? 'eager' : 'lazy'}
+              decoding="async"
+              draggable="false"
+            />
+          </div>
+          <div class="fam__layer fam__pieces" data-layer="pieces" aria-hidden="true">
+            {f.pieces.map(([src, x, y, w, r], k) => (
+              <span class="piece" style={`left:${x}%;top:${y}%;--w:${w}vmin;--r:${r}deg;${bob(k + i * 7)}`}><img src={src} alt="" loading="lazy" decoding="async" draggable="false" /></span>
+            ))}
+          </div>
+          <div class="fam__layer fam__corner" data-layer="corner" aria-hidden="true">
+            {f.corner.map(([src, x, y, w, r], k) => (
+              <span class="piece piece--blur" style={`left:${x}%;top:${y}%;--w:${w}vmin;--r:${r}deg;${bob(k + i * 3 + 2)}`}><img src={src} alt="" loading="lazy" decoding="async" draggable="false" /></span>
+            ))}
+          </div>
+
+          <div class="fam__copy">
+            {f.id === 'remolino' && (
+              <>
+                <div class="fam__text">
+                  <span class="fam__num">01 / 04</span>
+                  <h3 class="fam__title">Papas <em>remolino</em></h3>
+                  <p>Las de siempre. Las que hicieron famoso al bar en 1987, en espiral, crujientes y directas al centro de la mesa.</p>
+                </div>
+                <p class="fam__price">6<small>€</small></p>
+              </>
+            )}
+            {f.id === 'tosta' && (
+              <>
+                <div class="fam__text">
+                  <span class="fam__num">02 / 04</span>
+                  <h3 class="fam__title">Tostas <em>del Mianka</em></h3>
+                  <p>Elige en barra la que más te apetezca: cada día son diferentes. Si dudas, la de bacalao gratinado. Espectacular.</p>
+                </div>
+                <div class="fam__prices">
+                  <p class="fam__price fam__price--s"><span>Tostas Mianka</span>3,50<small>€</small></p>
+                  <p class="fam__price fam__price--s"><span>Bacalao gratinado</span>4,30<small>€</small></p>
+                </div>
+              </>
+            )}
+            {f.id === 'ruleta' && (
+              <>
+                <div class="fam__text">
+                  <span class="fam__num">03 / 04</span>
+                  <h3 class="fam__title">Ruletas <em>para compartir</em></h3>
+                  <p class="ruleta__now"><span class="eyebrow" data-ruleta-name>Ruleta Mianka</span> <b data-ruleta-item>Lacón</b></p>
+                  <p data-ruleta-full>Lacón, croquetones, rabas del Cantábrico, setas, alitas de pollo, chorizo frito y tigres. Recomendada para 3 personas.</p>
+                </div>
+                <p class="fam__price"><span data-ruleta-price>42</span><small>€</small></p>
+              </>
+            )}
+            {f.id === 'huevos' && (
+              <>
+                <div class="fam__text">
+                  <span class="fam__num">04 / 04</span>
+                  <h3 class="fam__title">Huevos rotos <em>camperos</em></h3>
+                  <p>Con bacalao, con jamón, con cecina de León, con jijas, con morcilla de Cigales, con gambas al ajillo o con torreznitos.</p>
+                </div>
+                <p class="fam__price"><span class="fam__from">desde</span>11<small>€</small></p>
+              </>
+            )}
+          </div>
+        </article>
+      ))}
+      <div class="fam__progress" aria-hidden="true"><i data-fam-progress></i></div>
+    </div>
+  </div>
+</section>
