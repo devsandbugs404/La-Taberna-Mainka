@@ -87,7 +87,8 @@ function heroIntro() {
   if (reduce) return;
   const tl = gsap.timeline({ defaults: { ease: 'expo.out' } });
   tl.fromTo('.hero__media img', { scale: 1.18, filter: 'brightness(0.4) blur(6px)' }, { scale: 1.04, filter: 'brightness(1) blur(0px)', duration: 2.6, ease: 'power3.out' }, 0)
-    .from('.nav', { yPercent: -160, duration: 1.2 }, 0.2)
+    .from('.site-header__inner > *', { opacity: 0, y: -16, duration: 1, stagger: 0.06 }, 0.2)
+    .add(() => spotlightOn(), 0.6)
     .from('.hero__char > span', { yPercent: 115, duration: 1.4, stagger: 0.07 }, 0.25)
     .from('.hero__taberna > span', { yPercent: 110, duration: 1.2 }, 0.45)
     .from('.hero__kicker span, .hero__since, .hero__intro, .hero__seal, .hero__down', { opacity: 0, y: 24, duration: 1, stagger: 0.08 }, 0.7);
@@ -101,6 +102,58 @@ function heroScroll() {
     .to('.hero__word', { yPercent: -40, ease: 'none' }, 0)
     .to('.hero__meta, .hero__kicker, .hero__taberna', { y: -80, opacity: 0, ease: 'none' }, 0)
     .to('.hero__seal', { rotate: 120, y: -120, ease: 'none' }, 0);
+}
+
+/* ---------------- Portada: la barra se enciende donde miras ----------------
+   Técnica "cursor-following spotlight reveal mask" de la skill de MotionSites:
+   dos fotos alineadas (barra a oscuras / barra encendida) y un foco cálido que
+   sigue al cursor con retardo. Al hacer scroll se encienden todas las luces. */
+let spotlightOn = () => {};
+function spotlight() {
+  const hero = $('.hero');
+  const media = $('[data-spot]');
+  if (!hero || !media) return;
+  if (reduce) { hero.style.setProperty('--r', '300vmax'); hero.style.setProperty('--x', '50%'); hero.style.setProperty('--y', '50%'); return; }
+  const hint = $('.hero__hint');
+  const touch = !finePointer;
+  let tx = 0, ty = 0, sx = 0, sy = 0, r = 0, tr = 0, lit = false, seeded = false;
+  let lastMove = -1e9, boost = 0, visible = true;
+  const baseR = () => Math.min(340, Math.max(170, innerWidth * 0.24));
+  const diag = () => Math.hypot(innerWidth, innerHeight) * 1.2;
+
+  const drift = (now) => {
+    const rect = media.getBoundingClientRect();
+    const p = now / 1000;
+    tx = rect.width * (0.42 + 0.22 * Math.sin(p * 0.42));
+    ty = rect.height * (0.48 + 0.12 * Math.sin(p * 0.83));
+  };
+  hero.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const rect = media.getBoundingClientRect();
+    tx = e.clientX - rect.left; ty = e.clientY - rect.top;
+    if (!seeded) { sx = tx; sy = ty; seeded = true; }
+    lastMove = performance.now();
+    hint?.classList.add('is-off');
+  });
+  ScrollTrigger.create({ trigger: hero, start: 'top top', end: 'bottom top', onUpdate: (st) => { boost = st.progress; } });
+  ScrollTrigger.create({ trigger: hero, start: 'top bottom', end: 'bottom top', onToggle: (st) => { visible = st.isActive; } });
+
+  spotlightOn = () => {
+    lit = true;
+    if (!seeded) { drift(performance.now()); sx = tx; sy = ty; seeded = true; }
+  };
+  gsap.ticker.add(() => {
+    if (!visible) return;
+    const now = performance.now();
+    if (touch || now - lastMove > 3500) drift(now);
+    sx += (tx - sx) * 0.1; sy += (ty - sy) * 0.1;
+    const s = smoothstep(0, 0.7, boost);
+    tr = (lit ? baseR() : 0) + s * diag();
+    r += (tr - r) * 0.08;
+    hero.style.setProperty('--x', `${sx.toFixed(1)}px`);
+    hero.style.setProperty('--y', `${sy.toFixed(1)}px`);
+    hero.style.setProperty('--r', `${r.toFixed(1)}px`);
+  });
 }
 
 /* ---------------- La caña (fotografía) ---------------- */
@@ -518,14 +571,31 @@ function revealWords() {
 function ui() {
   const nav = $('[data-nav]');
   const beer = $('[data-progress-beer]');
+  let lastY = 0;
   ScrollTrigger.create({
     start: 0, end: 'max',
     onUpdate: (self) => {
+      const y = self.scroll();
       beer.style.transform = `scaleY(${self.progress.toFixed(3)})`;
-      if (reduce) return;
-      const hide = self.direction === 1 && self.scroll() > 400 && !nav.classList.contains('is-open');
-      nav.classList.toggle('is-hidden', hide);
+      nav.classList.toggle('is-solid', y > 40);
+      if (nav.classList.contains('is-open')) { lastY = y; return; }
+      if (Math.abs(y - lastY) < 6) return;
+      // baja → se esconde · sube → vuelve
+      const hidden = y > lastY && y > 140;
+      nav.classList.toggle('is-hidden', hidden);
+      document.documentElement.style.setProperty('--hdr', hidden ? '0px' : `${nav.offsetHeight}px`);
+      lastY = y;
     },
+  });
+  // sección activa en el menú
+  const navLinks = $$('.site-nav a');
+  ['top', 'historia', 'famosas', 'carta', 'menus', 'visitanos'].forEach((id) => {
+    const sec = document.getElementById(id);
+    if (!sec) return;
+    ScrollTrigger.create({
+      trigger: sec, start: 'top 50%', end: 'bottom 50%',
+      onToggle: (st) => { if (st.isActive) navLinks.forEach((a) => a.classList.toggle('is-active', a.getAttribute('href') === '#' + id)); },
+    });
   });
 
   const burger = $('[data-burger]');
@@ -533,6 +603,7 @@ function ui() {
   const toggle = (open) => {
     menu.classList.toggle('is-open', open);
     nav.classList.toggle('is-open', open);
+    if (open) nav.classList.remove('is-hidden');
     burger.setAttribute('aria-expanded', String(open));
     $('b', burger).textContent = open ? 'Cerrar' : 'Menú';
     if (open) lenis?.stop(); else lenis?.start();
@@ -564,6 +635,7 @@ function ui() {
 
 /* ---------------- Arranque ---------------- */
 ui();
+spotlight();
 revealWords();
 heroScroll();
 cana();

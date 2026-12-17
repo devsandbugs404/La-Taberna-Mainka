@@ -24,29 +24,34 @@ const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cub
   <div class="grain" aria-hidden="true"></div>
 
   <!-- ============ NAV ============ -->
-  <header class="nav" data-nav>
-    <a href="#top" class="nav__brand" data-scrollto>
-      <Logo class="nav__logo" />
-      <span>Taberna<br />Mianka</span>
-    </a>
-    <nav class="nav__links" aria-label="Principal">
-      <a href="#historia" data-scrollto>Quiénes somos</a>
-      <a href="#famosas" data-scrollto>Las famosas</a>
-      <a href="#carta" data-scrollto>Carta</a>
-      <a href="#menus" data-scrollto>Menús</a>
-      <a href="#visitanos" data-scrollto>Contacto</a>
-    </nav>
-    <a class="nav__cta" href={info.telefonos[0].href} data-magnetic>
-      <span class="nav__glass" aria-hidden="true"><i data-progress-beer></i></span>
-      <span>Reservar</span>
-    </a>
-    <button class="nav__burger" aria-expanded="false" aria-controls="menu-movil" data-burger>
-      <span></span><span></span><b>Menú</b>
-    </button>
+  <header class="site-header" data-nav>
+    <div class="site-header__inner">
+      <a href="#top" class="brand" data-scrollto aria-label="Taberna Mianka, inicio">
+        <Logo class="brand__logo" />
+        <span class="brand__name">Taberna Mianka<small>Desde 1987 · Valladolid</small></span>
+      </a>
+      <nav class="site-nav" aria-label="Principal">
+        <a href="#top" data-scrollto>Inicio</a>
+        <a href="#historia" data-scrollto>Quiénes somos</a>
+        <a href="#famosas" data-scrollto>Las famosas</a>
+        <a href="#carta" data-scrollto>Carta</a>
+        <a href="#menus" data-scrollto>Menús</a>
+        <a href="#visitanos" data-scrollto>Contacto</a>
+      </nav>
+      <a class="site-header__cta" href={info.telefonos[0].href} data-magnetic>
+        <span class="nav__glass" aria-hidden="true"><i data-progress-beer></i></span>
+        <span>Reservar</span>
+        <b>{info.telefonos[0].value}</b>
+      </a>
+      <button class="site-header__burger" aria-expanded="false" aria-controls="menu-movil" data-burger>
+        <span class="burger__lines" aria-hidden="true"><i></i><i></i></span><b>Menú</b>
+      </button>
+    </div>
   </header>
 
   <div class="mmenu" id="menu-movil" data-mmenu>
     <nav aria-label="Móvil">
+      <a href="#top" data-scrollto>Inicio</a>
       <a href="#historia" data-scrollto>Quiénes somos</a>
       <a href="#famosas" data-scrollto>Las famosas</a>
       <a href="#carta" data-scrollto>La carta</a>
@@ -59,10 +64,13 @@ const marquee2 = ['Desde 1987', 'La Rondilla', 'Junto al Pisuerga', 'Terraza cub
   <main id="main">
     <!-- ============ HERO ============ -->
     <section class="hero" id="top">
-      <div class="hero__media" aria-hidden="true">
-        <img src="/img/barra.webp" alt="" width="1900" height="1262" fetchpriority="high" decoding="async" />
+      <div class="hero__media" aria-hidden="true" data-spot>
+        <div class="hero__layer"><img src="/img/barra-noche.webp" alt="" width="1900" height="1262" fetchpriority="high" decoding="async" /></div>
+        <div class="hero__layer hero__layer--lit"><img src="/img/barra-luz.webp" alt="" width="1900" height="1262" decoding="async" /></div>
+        <div class="hero__glow"></div>
       </div>
       <div class="hero__scrim" aria-hidden="true"></div>
+      <p class="hero__hint" aria-hidden="true"><span></span>Pasa el cursor: encendemos la barra</p>
 
       <p class="hero__kicker"><span>Bar &amp; Grill</span><span>Valladolid</span></p>
       <h1 class="hero__title" aria-label="Taberna Mianka">
